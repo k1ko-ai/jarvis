@@ -1,0 +1,44 @@
+# JARVIS 2.0 — application config template.
+# Copy to config/config.toml (git-ignored) to override defaults. Environment variables override this file.
+# Sections are marked with the phase that starts using them; earlier phases must ignore later sections.
+
+[app]                      # Phase 0
+env = "dev"
+host = "0.0.0.0"
+port = 8000
+log_level = "INFO"
+data_dir = "./.jarvis-data"   # Windows default: %LOCALAPPDATA%\Jarvis
+
+[logging]                  # Phase 0
+file_max_mb = 10
+file_backups = 10
+
+[ui]                       # Phase 1
+language = "ru"            # ru | uz | en
+timezone = "Asia/Tashkent"
+auto_lock_minutes = 15
+
+[features]                 # Phase 1+ (feature flags: a screen renders only when its phase is done)
+dashboard = false
+chat = false
+tasks = false
+projects = false
+research = false
+memory = false
+files = false
+agents = false
+activity = false
+settings = false
+
+[budget]                   # Phase 2
+monthly_usd_limit = 50.0
+warn_at_percent = 80
+block_at_percent = 100
+
+[compliance]               # Phase 2+ — CG-1 is OPEN; only the owner may change this after legal review
+cg1 = "open"               # open | resolved
+
+[backup]                   # Phase 3
+daily_time = "03:00"
+keep_daily = 7
+keep_weekly = 4

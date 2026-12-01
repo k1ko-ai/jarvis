@@ -1,0 +1,198 @@
+# JARVIS 2.0 — API SPECIFICATION
+
+Base URL: `http://127.0.0.1:{port}/api/v1` · Формат: JSON · Auth: `Authorization: Bearer <session_token>` (кроме `/health` и `/auth/bootstrap`).
+OpenAPI генерируется FastAPI автоматически (`/api/v1/openapi.json`, только в dev-режиме доступен `/docs`).
+
+## 1. Общие соглашения
+- Ошибки: `{"error": {"code": "permission_denied", "message": "...", "details": {...}}}` + HTTP код.
+- Пагинация: `?limit=50&cursor=<ulid>` → `{"items": [...], "next_cursor": "..."}`.
+- Workspace: заголовок `X-Workspace-Id` обязателен для всех scoped-ресурсов (chat, memory, tasks, files, business, automations). Нет заголовка → 400.
+- Время: ISO-8601 UTC.
+- Идемпотентность POST-операций с побочными эффектами: заголовок `Idempotency-Key`.
+
+## 2. Система и аутентификация
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| GET | `/health` | Phase 0: `{status, version, env}`; поля добавляются по фазам до `{status, version, env, db, vector_store, providers:{id:ok}, kill_switch, uptime_s}` — без auth |
+| POST | `/auth/bootstrap` | Однократно: обмен одноразового launch-кода на session token (используется Tauri/dev) |
+| POST | `/auth/unlock` | `{pin}` → разблокировка после простоя |
+| POST | `/auth/pin` | Установка/смена PIN `{old_pin?, new_pin}` |
+| GET | `/system/status` | Статус ассистента (idle/thinking/executing/listening/waiting_approval), активные задачи, RAM/CPU core, батарея |
+| POST | `/system/kill` | Kill switch ON |
+| POST | `/system/resume` | Kill switch OFF `{pin?}` |
+| GET/PUT | `/settings` | Чтение/изменение настроек (валидируемый набор ключей) |
+| GET | `/security/policy` | Текущая policy |
+| PUT | `/security/policy` | Изменение policy `{pin}` обязательно, если PIN установлен |
+| GET/POST/DELETE | `/security/grants` | Управление grants |
+| GET | `/audit?from&to&action&task_id` | Audit log |
+| GET | `/audit/verify` | Проверка хеш-цепочки `{ok, broken_at?}` |
+
+## 3. Секреты и провайдеры
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| GET | `/secrets` | Список имён: `[{name, set, last4}]` — значения никогда |
+| PUT | `/secrets/{name}` | `{value}` → сохранить в SecretStore |
+| DELETE | `/secrets/{name}` | Удалить |
+| GET/POST | `/providers` | Список / добавление провайдера |
+| PATCH/DELETE | `/providers/{id}` | |
+| POST | `/providers/{id}/test` | Тестовый запрос → `{ok, latency_ms, error?}` |
+| GET | `/providers/{id}/models` | Список моделей из API провайдера |
+| GET/PUT | `/model-roles` | Назначение ролей `{role: {provider_id, model, params, fallback_provider_id, fallback_model, fallback_policy: never|ask|auto}}`; роли: main, reasoning, coding, research, fast, summarization, voice_stt, voice_tts, embedding, vision |
+| POST | `/runs/{run_id}/fallback` | `{decision: once|session|no}` — ответ на запрос fallback при политике `ask` |
+| GET/PUT | `/workspaces/{id}/providers` | Разрешённые провайдеры для workspace (PII) |
+| GET | `/usage?period=day|month&group_by=model|role|workspace` | Расход |
+
+## 4. Workspaces и проекты
+
+| Метод | Путь |
+|-------|------|
+| GET/POST | `/workspaces` |
+| PATCH | `/workspaces/{id}` |
+| POST | `/workspaces/{id}/archive` |
+| GET/POST | `/projects` (scoped) |
+| PATCH/DELETE | `/projects/{id}` |
+
+## 5. Чат
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| GET/POST | `/conversations` | Список / создание |
+| GET | `/conversations/{id}/messages` | История |
+| POST | `/conversations/{id}/messages` | `{content, attachments?: [file_ref], mode?: "auto"|"answer_only"}` → `202 {message_id, run_id}`; ответ стримится по WebSocket |
+| POST | `/runs/{run_id}/cancel` | Остановить генерацию |
+| POST | `/messages/{id}/feedback` | `{value: -1|1, comment?}` |
+| POST | `/uploads` | multipart → `{file_ref, name, size, mime}` (временное хранилище, 24 ч) |
+
+## 6. WebSocket `/ws`
+Первое сообщение клиента: `{"type":"auth","token":"..."}`. Далее сервер отправляет события:
+
+```json
+{"type":"chat.delta","run_id":"…","text":"…"}
+{"type":"chat.tool","run_id":"…","tool":"web.search","status":"running|done|error","summary":"…"}
+{"type":"chat.done","run_id":"…","message_id":"…","usage":{"in":123,"out":456}}
+{"type":"task.created|task.updated|task.progress","task":{…}}
+{"type":"approval.requested","approval":{…}}
+{"type":"memory.written","item":{…}}
+{"type":"assistant.status","status":"thinking"}
+{"type":"voice.tts_chunk","run_id":"…","seq":3,"audio_b64":"…","format":"mp3"}
+{"type":"notification","level":"info|warn|error","text":"…"}
+{"type":"system.kill_switch","active":true}
+```
+Клиент → сервер: `{"type":"subscribe","topics":["chat","tasks","approvals","system"]}`, `{"type":"ping"}`.
+
+## 7. Память
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| GET | `/memory?q&type&kind&status&project_id&source_type` | Поиск (гибридный при наличии `q`) |
+| POST | `/memory` | Ручное добавление `{content, type, kind, project_id?, valid_until?}` → проходит secret scan и dedupe |
+| GET | `/memory/{id}` | С историей версий |
+| PATCH | `/memory/{id}` | Правка → новая версия |
+| DELETE | `/memory/{id}?hard=false` | Удаление |
+| POST | `/memory/{id}/status` | `{status: active|outdated}` (подтвердить/пометить устаревшим) |
+| GET | `/memory/review` | Записи pending_review, конфликты, дубликаты |
+| POST | `/memory/forget` | `{query}` → кандидаты на удаление (без удаления) |
+| GET | `/memory/export?format=json|md` | Экспорт workspace |
+
+## 8. Задачи и подтверждения
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| GET | `/tasks?status&priority&project_id&assigned_agent&view=today|overdue|waiting|blocked|approvals|completed_week` | Список; `status` ∈ inbox, planned, in_progress, waiting, needs_approval, blocked, completed, failed, cancelled |
+| POST | `/tasks` | `{title, description?, goal?, priority?, deadline?, project_id?, depends_on?: [id], assigned_agent?, follow_up?, show_plan_first?: bool}` |
+| PATCH | `/tasks/{id}` | Изменение полей и статуса (валидация переходов) |
+| GET | `/tasks/focus` | «На чём сфокусироваться» и «что JARVIS может взять на себя» (Phase 9) |
+| GET | `/tasks/{id}` | Задача + шаги + события |
+| POST | `/tasks/{id}/pause` · `/resume` · `/cancel` · `/replan` | Управление |
+| POST | `/tasks/{id}/steps/{step_id}/retry` · `/skip` | Управление шагом |
+| GET | `/approvals?status=pending` | Очередь |
+| POST | `/approvals/{id}/decide` | `{decision: "approve_once"|"approve_task"|"reject", pin?, edited_args?}` |
+
+## 8a. Агенты
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| GET | `/agents` | Профили (только доступные в текущей фазе) |
+| GET | `/agents/{id}` | Инструкции (версии), роль модели, инструменты |
+| PATCH | `/agents/{id}` | `{model_role?, enabled?, allowed_tools?}` — инструменты ⊆ policy |
+| POST | `/agents/{id}/instructions` | Новая версия инструкций (владелец) |
+
+## 9. Файлы
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| GET/POST/DELETE | `/files/folders` | Индексируемые папки |
+| POST | `/files/folders/{id}/scan` | Пересканировать |
+| GET | `/files?q&mode=name|semantic` | Поиск |
+| GET | `/files/{id}` | Метаданные + чанки |
+| POST | `/files/extract` | `{path|file_ref}` → текст/таблицы (L1) |
+| GET | `/artifacts/{id}/download` | Скачать созданный JARVIS файл |
+| GET | `/files/recovery` | Содержимое recovery-папки |
+| POST | `/files/recovery/{id}/restore` | Восстановить на исходное место |
+| POST | `/files/recovery/{id}/purge` | Окончательно удалить `{pin}` — только владелец, не инструмент |
+
+## 10. Research
+
+| Метод | Путь |
+|-------|------|
+| POST | `/research` `{question, depth: "quick"|"standard"|"deep", language?}` → task |
+| GET | `/research/reports`, `/research/reports/{id}` (+ sources, claims) |
+
+## 11. Голос
+
+| Метод | Путь | Описание |
+|-------|------|----------|
+| POST | `/voice/transcribe` | multipart audio, `language_hints?` → `{text, language, confidence}` |
+| POST | `/voice/speak` | `{text, language?, voice?}` → audio stream (`audio/mpeg`) |
+| GET/PUT | `/voice/settings` | Режимы, голоса, wake word вкл/выкл, порог |
+| POST | `/voice/wakeword/start` · `/stop` | Управление слушателем (требует согласия в settings) |
+
+## 12. Навыки и обучение
+
+| Метод | Путь |
+|-------|------|
+| GET/POST | `/skills` |
+| GET | `/skills/{id}` (+ versions) |
+| POST | `/skills/{id}/versions` `{definition_yaml, change_note}` → валидация |
+| POST | `/skills/{id}/test` `{version, inputs}` → sandbox run |
+| POST | `/skills/{id}/activate` `{version}` · `/deactivate` · `/rollback` |
+| POST | `/skills/{id}/run` `{inputs}` → task |
+| GET | `/learning/proposals?status=pending` |
+| POST | `/learning/proposals/{id}/decide` `{decision: accept|reject, edited_payload?}` |
+| GET | `/learning/insights` |
+
+## 13. Автоматизации
+
+| Метод | Путь |
+|-------|------|
+| GET/POST | `/automations` (POST возвращает карточку сценария, `enabled=false` до approve) |
+| POST | `/automations/{id}/approve` · `/enable` · `/disable` · `/run-now` · `/dry-run` |
+| PATCH/DELETE | `/automations/{id}` (PATCH сбрасывает approve) |
+| GET | `/automations/{id}/runs` |
+| POST | `/automations/pause-all` |
+
+## 14. Business
+
+| Метод | Путь |
+|-------|------|
+| POST | `/business/datasets/import` (multipart CSV/XLSX + mapping) |
+| GET/DELETE | `/business/datasets`, `/business/datasets/{id}` |
+| GET/POST/PATCH/DELETE | `/business/kpis` |
+| POST | `/business/kpis/{id}/compute` `{from, to}` |
+| GET | `/business/dashboard` |
+| GET/POST/PATCH | `/business/risks` |
+| POST | `/business/reports` `{type: weekly|monthly|custom, period}` → task |
+
+## 15. Backup
+
+| Метод | Путь |
+|-------|------|
+| GET | `/backups` |
+| POST | `/backups` (создать сейчас) |
+| POST | `/backups/{id}/verify` |
+| POST | `/backups/{id}/restore` `{pin}` — требует перезапуска core |
+
+## 16. Коды ошибок
+`unauthorized, locked, forbidden, permission_denied, approval_required, kill_switch_active, not_found, validation_error, workspace_required, provider_error, provider_unavailable, budget_exceeded, not_supported_on_platform, conflict, rate_limited, internal_error`.

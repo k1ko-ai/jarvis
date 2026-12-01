@@ -1,0 +1,530 @@
+# JARVIS 2.0 — DATABASE SCHEMA
+
+SQLite 3, файл `%LOCALAPPDATA%\Jarvis\data\jarvis.db`.
+PRAGMA при подключении: `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000; synchronous=NORMAL`.
+ID: ULID (TEXT, 26 символов) — сортируемы по времени. Даты: TEXT ISO-8601 UTC. JSON: TEXT с `CHECK(json_valid(x))`.
+Миграции: Alembic. Таблицы по фазам отмечены [P1]…[P11] — в миграциях создаются в своей фазе. Phase 0 не создаёт БД и таблиц вообще (БД появляется в Phase 1). Правило: FK может ссылаться только на таблицу, созданную в той же или более ранней фазе.
+
+## 1. Система и безопасность
+
+```sql
+-- [P1]
+CREATE TABLE app_user (
+  id INTEGER PRIMARY KEY CHECK (id = 1),          -- единственный пользователь
+  display_name TEXT NOT NULL,
+  pin_hash TEXT,                                  -- argon2id, nullable до настройки
+  ui_language TEXT NOT NULL DEFAULT 'ru',
+  timezone TEXT NOT NULL DEFAULT 'Asia/Tashkent',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL CHECK (json_valid(value_json)),
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  actor TEXT NOT NULL,                 -- user | jarvis | automation:<id> | system
+  action TEXT NOT NULL,                -- tool.call | approval.grant | settings.update | kill_switch | auth.login ...
+  target TEXT,
+  level INTEGER,
+  decision TEXT,                       -- allow | ask | deny | approved | rejected
+  data_json TEXT CHECK (data_json IS NULL OR json_valid(data_json)),  -- после redaction
+  task_id TEXT,
+  prev_hash TEXT NOT NULL,
+  hash TEXT NOT NULL
+);
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append-only'); END;
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append-only'); END;
+CREATE INDEX ix_audit_ts ON audit_log(ts);
+CREATE INDEX ix_audit_task ON audit_log(task_id);
+
+-- [P1]
+CREATE TABLE permission_grants (
+  id TEXT PRIMARY KEY,
+  tool TEXT NOT NULL,
+  scope_json TEXT NOT NULL CHECK (json_valid(scope_json)),   -- {"path_prefix": "...", "task_id": "..."}
+  max_level INTEGER NOT NULL,
+  expires_at TEXT,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+
+-- [P4]
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY,
+  task_id TEXT REFERENCES tasks(id),
+  step_id TEXT REFERENCES task_steps(id),
+  tool TEXT NOT NULL,
+  level INTEGER NOT NULL,
+  args_hash TEXT NOT NULL,
+  preview_json TEXT NOT NULL CHECK (json_valid(preview_json)),
+  reason TEXT,                          -- почему спрашиваем (L4 / tainted / no grant)
+  status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','expired')),
+  decided_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX ix_approvals_status ON approvals(status);
+```
+
+## 2. Workspaces, проекты, диалоги
+
+```sql
+-- [P1]
+CREATE TABLE workspaces (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('personal','company','brand','project_group')),
+  color TEXT NOT NULL DEFAULT '#22D3EE',
+  language TEXT NOT NULL DEFAULT 'ru',
+  currency TEXT NOT NULL DEFAULT 'UZS',
+  contains_client_pii INTEGER NOT NULL DEFAULT 0,   -- CG-1: защитные меры; не разрешение на обработку
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  name TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','done','archived')),
+  created_at TEXT NOT NULL,
+  UNIQUE (workspace_id, name)
+);
+
+-- [P2]
+CREATE TABLE conversations (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  project_id TEXT REFERENCES projects(id),
+  title TEXT,
+  summary TEXT,                        -- rolling summary
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user','assistant','tool','system')),
+  content TEXT NOT NULL,
+  language TEXT,
+  modality TEXT NOT NULL DEFAULT 'text' CHECK (modality IN ('text','voice')),
+  tool_calls_json TEXT CHECK (tool_calls_json IS NULL OR json_valid(tool_calls_json)),
+  model TEXT,
+  tokens_in INTEGER, tokens_out INTEGER,
+  feedback INTEGER,                    -- -1 / 0 / 1
+  created_at TEXT NOT NULL
+);
+CREATE INDEX ix_messages_conv ON messages(conversation_id, created_at);
+```
+
+## 3. Провайдеры и расход
+
+```sql
+-- [P2]
+CREATE TABLE providers (
+  id TEXT PRIMARY KEY,                 -- 'openai', 'anthropic', 'google', 'custom_xyz'
+  kind TEXT NOT NULL CHECK (kind IN ('openai','anthropic','google','openai_compatible')),
+  display_name TEXT NOT NULL,
+  base_url TEXT,
+  secret_ref TEXT NOT NULL,            -- имя в SecretStore, НЕ сам ключ
+  enabled INTEGER NOT NULL DEFAULT 1,
+  pricing_json TEXT CHECK (pricing_json IS NULL OR json_valid(pricing_json)),  -- {model: {in_per_mtok, out_per_mtok}}
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE model_roles (
+  role TEXT PRIMARY KEY CHECK (role IN ('main','reasoning','coding','research','fast','summarization','voice_stt','voice_tts','embedding','vision')),
+  provider_id TEXT NOT NULL REFERENCES providers(id),
+  model TEXT NOT NULL,
+  params_json TEXT CHECK (params_json IS NULL OR json_valid(params_json)),
+  fallback_provider_id TEXT REFERENCES providers(id),
+  fallback_model TEXT,
+  fallback_policy TEXT NOT NULL DEFAULT 'ask' CHECK (fallback_policy IN ('never','ask','auto')),
+  updated_at TEXT NOT NULL
+);
+
+-- [P2] Какие провайдеры разрешены для workspace (защитная мера CG-1)
+CREATE TABLE workspace_providers (
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  provider_id TEXT NOT NULL REFERENCES providers(id),
+  PRIMARY KEY (workspace_id, provider_id)
+);
+
+-- [P2] Профили агентов (MASTER_BLUEPRINT §4C)
+CREATE TABLE agent_profiles (
+  id TEXT PRIMARY KEY,                -- personal_assistant, research, business, strategy, file, windows, browser, marketing, finance, project_manager, learning_memory
+  display_name TEXT NOT NULL,
+  instructions_md TEXT NOT NULL,      -- версия, одобренная владельцем
+  instructions_version INTEGER NOT NULL DEFAULT 1,
+  model_role TEXT NOT NULL REFERENCES model_roles(role),
+  allowed_tools_json TEXT NOT NULL,   -- подмножество реестра; не может превышать policy
+  enabled INTEGER NOT NULL DEFAULT 1,
+  available_from_phase INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE llm_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  provider_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  role TEXT NOT NULL,
+  tokens_in INTEGER NOT NULL, tokens_out INTEGER NOT NULL,
+  cost_usd REAL,
+  latency_ms INTEGER,
+  ok INTEGER NOT NULL,
+  error_code TEXT,
+  task_id TEXT, conversation_id TEXT, workspace_id TEXT
+);
+CREATE INDEX ix_usage_ts ON llm_usage(ts);
+```
+
+## 4. Память
+
+```sql
+-- [P3]
+CREATE TABLE memory_items (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  project_id TEXT REFERENCES projects(id),
+  type TEXT NOT NULL CHECK (type IN ('episodic','semantic','procedural')),
+  category TEXT NOT NULL CHECK (category IN ('personal','business','project','operational','knowledge')),
+  kind TEXT NOT NULL CHECK (kind IN ('fact','preference','assumption','instruction','event','decision')),
+  content TEXT NOT NULL,
+  subject TEXT,
+  confidence REAL NOT NULL DEFAULT 1.0,
+  status TEXT NOT NULL CHECK (status IN ('active','pending_review','superseded','outdated','deleted')),
+  source_type TEXT NOT NULL CHECK (source_type IN ('user_explicit','user_implicit','task_result','document','web','feedback')),
+  source_ref TEXT,
+  valid_from TEXT, valid_until TEXT,
+  importance INTEGER NOT NULL DEFAULT 3,
+  access_count INTEGER NOT NULL DEFAULT 0,
+  last_accessed_at TEXT,
+  supersedes_id TEXT REFERENCES memory_items(id),
+  embedding_model TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX ix_mem_scope ON memory_items(workspace_id, status, type, category);
+CREATE INDEX ix_mem_subject ON memory_items(workspace_id, subject);
+
+CREATE VIRTUAL TABLE memory_fts USING fts5(content, item_id UNINDEXED, tokenize='unicode61 remove_diacritics 2');
+
+-- sqlite-vec (размерность задаётся моделью; пример 1536)
+CREATE VIRTUAL TABLE memory_vec USING vec0(item_id TEXT PRIMARY KEY, embedding float[1536]);
+
+CREATE TABLE feedback_events (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  kind TEXT NOT NULL CHECK (kind IN ('thumbs_up','thumbs_down','correction','edit','cancel','reject_approval','retry_rephrase')),
+  message_id TEXT, task_id TEXT, skill_id TEXT,
+  content TEXT,
+  processed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+```
+
+## 5. Задачи
+
+```sql
+-- [P1: ручной список задач; P4: Execution Core (task_steps, tool_calls); P9: Task Engine (planner, dependencies)]
+CREATE TABLE tasks (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  project_id TEXT REFERENCES projects(id),
+  -- conversation_id добавляется в Phase 2: ALTER TABLE tasks ADD COLUMN conversation_id TEXT REFERENCES conversations(id);
+  title TEXT NOT NULL,
+  description TEXT,
+  goal TEXT,
+  success_criteria_json TEXT CHECK (success_criteria_json IS NULL OR json_valid(success_criteria_json)),
+  status TEXT NOT NULL DEFAULT 'inbox' CHECK (status IN ('inbox','planned','in_progress','waiting','needs_approval','blocked','completed','failed','cancelled')),
+  status_reason TEXT,
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high','urgent')),
+  deadline TEXT,
+  assigned_agent TEXT NOT NULL DEFAULT 'owner',   -- 'owner' | id профиля агента
+  executable INTEGER NOT NULL DEFAULT 0,
+  progress INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+  follow_up TEXT,
+  follow_up_at TEXT,
+  plan_json TEXT CHECK (plan_json IS NULL OR json_valid(plan_json)),
+  plan_version INTEGER NOT NULL DEFAULT 0,
+  origin TEXT NOT NULL CHECK (origin IN ('chat','voice','automation','workflow','manual','api')),
+  tainted INTEGER NOT NULL DEFAULT 0,
+  result_summary TEXT,
+  result_refs_json TEXT,
+  error TEXT,
+  verification TEXT CHECK (verification IN ('passed','failed','partial','skipped')),
+  budget_tokens INTEGER, used_tokens INTEGER NOT NULL DEFAULT 0,
+  budget_steps INTEGER NOT NULL DEFAULT 50, used_steps INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, started_at TEXT, completed_at TEXT, updated_at TEXT NOT NULL
+);
+CREATE INDEX ix_tasks_status ON tasks(status, priority);
+CREATE INDEX ix_tasks_ws ON tasks(workspace_id, created_at);
+CREATE INDEX ix_tasks_deadline ON tasks(workspace_id, deadline);
+
+CREATE TABLE task_dependencies (
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  depends_on_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  PRIMARY KEY (task_id, depends_on_task_id),
+  CHECK (task_id <> depends_on_task_id)
+);
+
+CREATE TABLE task_steps (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  plan_version INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  tool TEXT,
+  args_json TEXT CHECK (args_json IS NULL OR json_valid(args_json)),
+  level INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL CHECK (status IN ('pending','running','waiting_approval','done','failed','skipped','interrupted','unverified')),
+  idempotency_key TEXT NOT NULL,
+  attempt INTEGER NOT NULL DEFAULT 0,
+  output_ref TEXT,
+  verification_json TEXT,
+  error TEXT,
+  started_at TEXT, finished_at TEXT,
+  UNIQUE (task_id, plan_version, idx)
+);
+
+CREATE TABLE task_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  ts TEXT NOT NULL,
+  type TEXT NOT NULL,
+  data_json TEXT
+);
+
+CREATE TABLE tool_calls (
+  id TEXT PRIMARY KEY,
+  idempotency_key TEXT UNIQUE,
+  task_id TEXT, step_id TEXT, conversation_id TEXT,
+  tool TEXT NOT NULL,
+  level INTEGER NOT NULL,
+  args_json TEXT,                      -- после redaction
+  decision TEXT NOT NULL,
+  ok INTEGER,
+  output_json TEXT,                    -- или ссылка на файл, если > 256 KB
+  verified INTEGER,
+  undo_json TEXT,
+  error TEXT,
+  started_at TEXT NOT NULL, finished_at TEXT
+);
+```
+
+## 6. Навыки и обучение
+
+```sql
+-- [P4: workflows владельца; P11: предложения learning]
+CREATE TABLE skills (
+  id TEXT PRIMARY KEY,                 -- slug
+  workspace_id TEXT REFERENCES workspaces(id),   -- NULL = глобальный
+  name TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft','testing','awaiting_approval','active','deprecated')),
+  active_version INTEGER,
+  runs INTEGER NOT NULL DEFAULT 0, successes INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE skill_versions (
+  skill_id TEXT NOT NULL REFERENCES skills(id),
+  version INTEGER NOT NULL,
+  definition_yaml TEXT NOT NULL,
+  change_note TEXT,
+  created_by TEXT NOT NULL CHECK (created_by IN ('user','learning')),
+  approved_at TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (skill_id, version)
+);
+CREATE TABLE skill_test_runs (
+  id TEXT PRIMARY KEY,
+  skill_id TEXT NOT NULL, version INTEGER NOT NULL,
+  sandbox_path TEXT NOT NULL,
+  status TEXT NOT NULL,
+  report_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE learning_proposals (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  kind TEXT NOT NULL CHECK (kind IN ('memory_add','memory_update','procedure','instructions_update','skill_new','skill_update','template','tool_preference','automation')),
+  title TEXT NOT NULL,
+  rationale TEXT NOT NULL,
+  evidence_json TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected','applied','expired')),
+  created_at TEXT NOT NULL, decided_at TEXT
+);
+```
+
+## 7. Автоматизации
+
+```sql
+-- [P10; напоминания — P9]
+CREATE TABLE automations (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('schedule','reminder','monitor','research_watch','file_watch')),
+  trigger_json TEXT NOT NULL,
+  action_json TEXT NOT NULL,
+  approved_tools_json TEXT NOT NULL,
+  max_level INTEGER NOT NULL,
+  missed_run_policy TEXT NOT NULL DEFAULT 'run_once',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  next_run_at TEXT, last_run_at TEXT, last_status TEXT,
+  approved_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX ix_auto_next ON automations(enabled, next_run_at);
+CREATE TABLE automation_runs (
+  id TEXT PRIMARY KEY,
+  automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+  scheduled_for TEXT NOT NULL,
+  started_at TEXT, finished_at TEXT,
+  status TEXT NOT NULL,
+  task_id TEXT,
+  summary TEXT, error TEXT,
+  UNIQUE (automation_id, scheduled_for)
+);
+```
+
+## 8. Файлы и исследования
+
+```sql
+-- [P4] Журнал recovery-папки (вместо удаления)
+CREATE TABLE recovery_items (
+  id TEXT PRIMARY KEY,
+  original_path TEXT NOT NULL,
+  recovery_path TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  task_id TEXT, tool_call_id TEXT,
+  moved_at TEXT NOT NULL,
+  restored_at TEXT,
+  purged_at TEXT                         -- только вручную владельцем
+);
+```
+
+
+```sql
+-- [P5]
+CREATE TABLE indexed_folders (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  path TEXT NOT NULL UNIQUE,
+  recursive INTEGER NOT NULL DEFAULT 1,
+  include_globs TEXT, exclude_globs TEXT,
+  last_scan_at TEXT
+);
+CREATE TABLE files (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  path TEXT NOT NULL UNIQUE,
+  mime TEXT, size INTEGER, mtime TEXT, sha256 TEXT,
+  contains_client_pii INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL CHECK (status IN ('pending','indexed','error','removed')),
+  error TEXT,
+  indexed_at TEXT
+);
+CREATE TABLE file_chunks (
+  id TEXT PRIMARY KEY,
+  file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  locator TEXT,                         -- "page 3" / "sheet KPI!A1:F20"
+  content TEXT NOT NULL
+);
+CREATE VIRTUAL TABLE chunk_fts USING fts5(content, chunk_id UNINDEXED, tokenize='unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE chunk_vec USING vec0(chunk_id TEXT PRIMARY KEY, embedding float[1536]);
+
+-- [P7]
+CREATE TABLE research_reports (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  task_id TEXT REFERENCES tasks(id),
+  question TEXT NOT NULL,
+  report_md TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE research_sources (
+  id TEXT PRIMARY KEY,
+  report_id TEXT REFERENCES research_reports(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  title TEXT, publisher TEXT, published_at TEXT,
+  accessed_at TEXT NOT NULL,
+  reliability TEXT CHECK (reliability IN ('primary','secondary','low')),
+  excerpt TEXT                          -- короткая выдержка для проверки утверждения
+);
+CREATE TABLE research_claims (
+  id TEXT PRIMARY KEY,
+  report_id TEXT NOT NULL REFERENCES research_reports(id) ON DELETE CASCADE,
+  claim TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('confirmed','single_source','assumption','conflicting','outdated')),
+  source_ids_json TEXT NOT NULL
+);
+```
+
+## 9. Business
+
+```sql
+-- [P8]
+CREATE TABLE datasets (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('sales','expenses','customers','inventory','custom')),
+  schema_json TEXT NOT NULL,
+  source TEXT NOT NULL,
+  row_count INTEGER NOT NULL DEFAULT 0,
+  imported_at TEXT NOT NULL
+);
+CREATE TABLE dataset_rows (
+  dataset_id TEXT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,
+  row_idx INTEGER NOT NULL,
+  row_json TEXT NOT NULL,
+  PRIMARY KEY (dataset_id, row_idx)
+);
+CREATE TABLE kpi_definitions (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  name TEXT NOT NULL,
+  formula TEXT NOT NULL,
+  unit TEXT, currency TEXT,
+  target REAL,
+  direction TEXT NOT NULL CHECK (direction IN ('up','down')),
+  period TEXT NOT NULL CHECK (period IN ('day','week','month','quarter')),
+  dataset_id TEXT REFERENCES datasets(id),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE kpi_values (
+  kpi_id TEXT NOT NULL REFERENCES kpi_definitions(id) ON DELETE CASCADE,
+  period_start TEXT NOT NULL,
+  value REAL NOT NULL,
+  computed_at TEXT NOT NULL,
+  source TEXT NOT NULL,
+  PRIMARY KEY (kpi_id, period_start)
+);
+CREATE TABLE risks (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  title TEXT NOT NULL, description TEXT,
+  probability INTEGER CHECK (probability BETWEEN 1 AND 5),
+  impact INTEGER CHECK (impact BETWEEN 1 AND 5),
+  mitigation TEXT, owner TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL
+);
+```
+
+## 10. Сиды (единственные начальные данные)
+- `workspaces`: одна запись `Personal` (kind=personal). Компании (DREAMS DESTINATIONS LLC, GO FOR VISA) создаёт владелец в мастере настройки — в код не зашиваются.
+- `agent_profiles`: 11 профилей с базовыми инструкциями (`available_from_phase` определяет, когда профиль появляется в UI).
+- `settings`: значения по умолчанию из конфига.
+- Никаких демо-KPI, демо-задач, демо-памяти.

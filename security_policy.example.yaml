@@ -1,0 +1,57 @@
+# JARVIS 2.0 — security policy template (enforced from Phase 4).
+# Copy to %LOCALAPPDATA%\Jarvis\config\security_policy.yaml. Editable only by the owner (UI with PIN, or manually).
+# No tool, agent, workflow or learning process may write to this file.
+#
+# Concepts (D-02):
+#   action risk level  = fixed property of each tool: L0 Observe, L1 Prepare, L2 Execute low-risk, L4 Owner confirmation
+#   permission         = this file + per-scope grants given by the owner
+#   autonomy mode      = attended | delegated (L3: approved workflow running unattended)
+# Invariant (hard-coded, not configurable here): L4 ALWAYS pauses and requires the owner's explicit approval, in every mode.
+
+version: 1
+
+autonomy:
+  delegated_l3_enabled: false        # owner enables per approved workflow in the UI
+  bulk_change_confirm_threshold: 20  # L2 batch operations above this need preview + confirmation
+
+allowed_roots:
+  read:
+    - "%USERPROFILE%\\Documents"
+    - "%USERPROFILE%\\Desktop"
+    - "%USERPROFILE%\\Downloads"
+  write:
+    - "%USERPROFILE%\\Documents\\Jarvis"
+
+denied_paths:
+  - "C:\\Windows"
+  - "C:\\Program Files"
+  - "C:\\Program Files (x86)"
+  - "%APPDATA%\\Microsoft\\Credentials"
+  - "%APPDATA%\\Microsoft\\Protect"
+
+allowed_apps:
+  excel: "EXCEL.EXE"
+  word: "WINWORD.EXE"
+  edge: "msedge.exe"
+  chrome: "chrome.exe"
+  notepad: "notepad.exe"
+
+allowed_commands: ["ipconfig", "ping", "tasklist", "systeminfo"]
+
+powershell:
+  scripts_dir: "config/ps_scripts"   # only listed scripts with matching sha256 may run
+  allowed_scripts: {}                # name: sha256
+
+web:
+  block_private_networks: true
+  max_download_mb: 20
+
+privacy:
+  screenshots: "off"                 # off | ask | allowed
+  ui_inspect: "off"                  # off | ask | allowed
+  microphone_wakeword: "off"         # wake word is a later feature
+
+recovery:
+  retention_days_before_prompt: 30   # owner is asked; nothing is purged automatically
+
+tools_disabled: []
