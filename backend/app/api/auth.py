@@ -71,12 +71,17 @@ async def bootstrap(body: BootstrapIn, runtime: RuntimeDep, db: DbDep) -> Bootst
         raise ApiError(401, "invalid_launch_code", "Launch code is invalid, used or expired")
     token = new_token()
     device = Device(
-        id=new_id(), name=body.device_name.strip(), token_hash=hash_token(token),
-        created_at=now_iso(), last_seen_at=now_iso(), revoked_at=None,
+        id=new_id(),
+        name=body.device_name.strip(),
+        token_hash=hash_token(token),
+        created_at=now_iso(),
+        last_seen_at=now_iso(),
+        revoked_at=None,
     )
     db.add(device)
-    await audit.append(db, "auth.bootstrap", target=device.id, decision="allow",
-                       data={"device_name": device.name})
+    await audit.append(
+        db, "auth.bootstrap", target=device.id, decision="allow", data={"device_name": device.name}
+    )
     await db.commit()
     return BootstrapOut(device_id=device.id, device_token=token)
 
@@ -90,14 +95,16 @@ async def create_session(body: SessionIn, runtime: RuntimeDep, db: DbDep) -> Ses
     if user.pin_hash is not None:
         retry_after = runtime.pin_throttle.retry_after(device.id)
         if retry_after > 0:
-            raise ApiError(429, "rate_limited", "Too many wrong PIN attempts",
-                           {"retry_after_s": round(retry_after)})
+            raise ApiError(
+                429, "rate_limited", "Too many wrong PIN attempts", {"retry_after_s": round(retry_after)}
+            )
         if not body.pin:
             raise ApiError(401, "pin_required", "PIN is required")
         if not verify_pin(user.pin_hash, body.pin):
             runtime.pin_throttle.failure(device.id)
-            await audit.append(db, "auth.session", target=device.id, decision="deny",
-                               data={"reason": "wrong_pin"})
+            await audit.append(
+                db, "auth.session", target=device.id, decision="deny", data={"reason": "wrong_pin"}
+            )
             await db.commit()
             raise ApiError(401, "invalid_pin", "Wrong PIN")
         runtime.pin_throttle.success(device.id)
@@ -106,8 +113,11 @@ async def create_session(body: SessionIn, runtime: RuntimeDep, db: DbDep) -> Ses
     await audit.append(db, "auth.session", target=device.id, decision="allow")
     await db.commit()
     return SessionOut(
-        session_token=token, device_id=device.id, pin_set=user.pin_hash is not None,
-        expires_in_s=int(runtime.sessions.ttl_s), auto_lock_minutes=runtime.auto_lock_minutes,
+        session_token=token,
+        device_id=device.id,
+        pin_set=user.pin_hash is not None,
+        expires_in_s=int(runtime.sessions.ttl_s),
+        auto_lock_minutes=runtime.auto_lock_minutes,
     )
 
 
@@ -118,7 +128,9 @@ async def unlock(body: PinIn, ctx: AnyAuth, runtime: RuntimeDep, db: DbDep) -> d
         raise ApiError(403, "pin_required", "Set a PIN first")
     retry_after = runtime.pin_throttle.retry_after(ctx.device_id)
     if retry_after > 0:
-        raise ApiError(429, "rate_limited", "Too many wrong PIN attempts", {"retry_after_s": round(retry_after)})
+        raise ApiError(
+            429, "rate_limited", "Too many wrong PIN attempts", {"retry_after_s": round(retry_after)}
+        )
     if not verify_pin(user.pin_hash, body.pin):
         runtime.pin_throttle.failure(ctx.device_id)
         await audit.append(db, "auth.unlock", target=ctx.device_id, decision="deny")
@@ -144,8 +156,9 @@ async def set_pin(body: PinChangeIn, ctx: UnlockedAuth, runtime: RuntimeDep, db:
     if user.pin_hash is not None:
         retry_after = runtime.pin_throttle.retry_after(ctx.device_id)
         if retry_after > 0:
-            raise ApiError(429, "rate_limited", "Too many wrong PIN attempts",
-                           {"retry_after_s": round(retry_after)})
+            raise ApiError(
+                429, "rate_limited", "Too many wrong PIN attempts", {"retry_after_s": round(retry_after)}
+            )
         if not body.old_pin or not verify_pin(user.pin_hash, body.old_pin):
             runtime.pin_throttle.failure(ctx.device_id)
             raise ApiError(401, "invalid_pin", "Current PIN is wrong")

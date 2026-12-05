@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-__all__ = ["redact", "redact_obj", "redact_text", "is_sensitive_key"]
+__all__ = ["is_sensitive_key", "redact", "redact_obj", "redact_text"]
 
 
 def _marker(label: str) -> str:

@@ -2,7 +2,7 @@ import type { Dict } from "./en";
 
 const uz: Dict = {
   app: { name: "JARVIS", loading: "Yuklanmoqda…", retry: "Qayta urinish", cancel: "Bekor qilish", save: "Saqlash", saved: "Saqlandi", delete: "O‘chirish", edit: "Tahrirlash", create: "Yaratish", close: "Yopish", confirm: "Tasdiqlash", all: "Hammasi", none: "—", loadMore: "Yana ko‘rsatish", error: "Nimadir xato ketdi", backendDown: "Backend bilan aloqa yo‘q" },
-  nav: { dashboard: "Bosh sahifa", tasks: "Vazifalar", projects: "Loyihalar", activity: "Jurnal", settings: "Sozlamalar", menu: "Menyu" },
+  nav: { chat: "AI chat", dashboard: "Bosh sahifa", tasks: "Vazifalar", projects: "Loyihalar", activity: "Jurnal", settings: "Sozlamalar", menu: "Menyu" },
   status: { ok: "Onlayn", degraded: "Muammo bor", offline: "Aloqa yo‘q", stopped: "To‘xtatilgan" },
   stop: { button: "Favqulodda to‘xtatish", active: "Favqulodda to‘xtatish yoqilgan", resume: "Davom ettirish", resumeTitle: "JARVIS’ni davom ettirish", resumeHint: "Favqulodda to‘xtatishni o‘chirish uchun PIN kiriting.", done: "Favqulodda to‘xtatish yoqildi", resumed: "JARVIS davom etmoqda" },
   auth: {
@@ -34,6 +34,28 @@ const uz: Dict = {
     devices: "Qurilmalar", thisDevice: "shu qurilma", rename: "Nomini o‘zgartirish", revoke: "Bekor qilish", revokeConfirm: "Qurilmani bekor qilasizmi? U darhol kirish huquqini yo‘qotadi.", revokeSelf: "Bu hozir foydalanayotgan qurilmangiz. Tizimdan chiqasiz.", revoked: "Bekor qilingan", lastSeen: "Oxirgi kirish", addDeviceLater: "Telefon qo‘shish Phase 3M’da paydo bo‘ladi.",
     workspaces: "Ish maydonlari",
   },
-  errors: { unauthorized: "Sessiya tugadi, qayta kiring", locked: "Qulflangan", forbidden: "Ruxsat yo‘q", not_found: "Topilmadi", validation_error: "Kiritilgan qiymatlarni tekshiring", conflict: "Ziddiyat", invalid_transition: "Bunday holat o‘zgarishiga ruxsat yo‘q", invalid_pin: "PIN noto‘g‘ri", pin_required: "PIN kerak", rate_limited: "Urinishlar juda ko‘p, bir daqiqa kuting", kill_switch_active: "Favqulodda to‘xtatish yoqilgan", workspace_required: "Ish maydonini tanlang", invalid_launch_code: "Havola yaroqsiz, ishlatilgan yoki eskirgan", internal_error: "Ichki xato", network: "Tarmoq xatosi: backend bilan aloqa yo‘q" },
+  chat: {
+    title: "AI chat", new: "Yangi chat", untitled: "Yangi suhbat", empty: "Hozircha suhbatlar yoʻq", pick: "Yangi chat boshlang yoki chapdan suhbatni tanlang.",
+    placeholder: "JARVIS uchun xabar…", send: "Yuborish", stop: "Toʻxtatish", attach: "Fayl biriktirish", removeFile: "Faylni olib tashlash", retry: "Qayta urinish", rename: "Nomini oʻzgartirish", deleteConfirm: "Suhbat va uning fayllari oʻchirilsinmi?",
+    thinking: "JARVIS oʻylamoqda…", cancelled: "Toʻxtatildi", failed: "Javob olinmadi", used: "Nimalardan foydalandim", tools: "Vositalar", fallbackLabel: "{{from}} xatosidan keyin zaxira model javob berdi",
+    thumbsUp: "Yaxshi javob", thumbsDown: "Yomon javob", correct: "Javobni tuzatish", correctionTitle: "Javobni tuzatish", correctionText: "Toʻgʻri javob", comment: "Izoh (ixtiyoriy)", thanks: "Rahmat, baho saqlandi",
+    masked: "Pasport/JShShIR raqamlari yuborishdan oldin yashirildi (CG-1)", budgetWarning: "AI byudjeti: {{text}}", noModel: "Model hali sozlanmagan.", setupModel: "AI provayderlarini sozlash",
+    fallbackTitle: "Zaxira modelga oʻtilsinmi?", fallbackText: "{{from}}: xato ({{reason}}). Bu soʻrov {{to}} ga yuborilsinmi?", fallbackCost: "Zaxira model taxminan {{ratio}} baravar qimmat.",
+    fallbackOnce: "Ha, bu safar", fallbackSession: "Ha, shu chat uchun", fallbackNo: "Yoʻq",
+    shortcuts: "Enter — yuborish, Shift+Enter — yangi qator", conversations: "Suhbatlar", back: "Suhbatlarga qaytish",
+  },
+  ai: {
+    modelStatus: { unavailable: "model mavjud emas" }, piiTitle: "Mijoz maʼlumotlari bor maydonlar (CG-1)", piiText: "Bu maydonlardan soʻrovlarni faqat belgilangan provayderlar oladi, zaxira sifatida ham.", 
+    title: "AI provayderlar", intro: "API kalitlari Windows hisob maʼlumotlari menejerida saqlanadi va qayta koʻrsatilmaydi. Xarajat limitini provayder konsolida ham qoʻying.",
+    providers: "Provayderlar", add: "Provayder qoʻshish", id: "ID (lotin harflari, raqamlar, -)", kind: "Turi", name: "Nomi", baseUrl: "Asosiy URL (faqat OpenAI-mos uchun)", apiKey: "API kaliti", keySet: "kalit saqlangan", keyMissing: "kalit yoʻq",
+    replaceKey: "Kalitni almashtirish", deleteKey: "Kalitni oʻchirish", test: "Aloqani tekshirish", testOk: "Aloqa bor: {{count}} ta model, {{ms}} ms", enabled: "Yoqilgan", makeDefault: "Asosiy", deleteConfirm: "{{name}} provayderi oʻchirilsinmi? Uning kaliti ham oʻchiriladi.",
+    models: "Modellar", noModels: "Modellar roʻyxatini yuklash uchun aloqani tekshiring", pricing: "Narxlar, 1 mln token uchun $ (kirish / chiqish)", budget: "Oylik byudjet, $", budgetGlobal: "Umumiy oylik AI byudjeti, $", noLimit: "limitsiz", spent: "Shu oyda sarflangan",
+    roles: "Model rollari", role: "Rol", model: "Model", fallback: "Zaxira model", policy: "Model javob bermasa", unassigned: "tayinlanmagan", saveRoles: "Rollarni saqlash",
+    policies: { never: "Xatoni koʻrsatish", ask: "Mendan soʻrash", auto: "Almashtirish va belgilash" },
+    roleNames: { main: "Asosiy chat", fast: "Tezkor", reasoning: "Mulohaza", coding: "Kod", vision: "Rasmlar", embedding: "Embeddinglar", summarization: "Xulosalar", research: "Tadqiqot", business: "Biznes", transcription: "Nutqni yozish" },
+    states: { ok: "Meʼyorida", warning: "80%+ sarflangan", exceeded: "Limit tugadi", unlimited: "Limitsiz" },
+    status: { ok: "Ishlayapti", error: "Xato", unknown: "Tekshirilmagan" }, widget: "AI provayderlar", unknownPrice: "narx koʻrsatilmagan — byudjet nazorat qilinmaydi",
+  },
+  errors: { provider_not_configured: "Buning uchun AI model sozlanmagan. Sozlamalar → AI provayderlarni oching", provider_not_allowed: "Bu provayder mijoz maʼlumotlari bor maydon uchun ruxsat etilmagan", provider_auth: "Provayder API kalitini rad etdi", provider_timeout: "Provayder oʻz vaqtida javob bermadi", provider_unavailable: "Provayder mavjud emas", provider_refused: "Model bu soʻrovga javob berishdan bosh tortdi", provider_error: "Provayder xato qaytardi", model_unavailable: "Bu model mavjud emas", budget_exceeded: "Oylik AI byudjeti tugadi", fallback_declined: "Zaxira modelga oʻtish rad etildi", cg1_blocked: "Mijoz maʼlumotlari bor maydonda rasmlar va PDF qabul qilinmaydi (CG-1)", unsupported_attachment: "Bu fayl turi yoki hajmi qoʻllab-quvvatlanmaydi", run_not_found: "Bu javob endi bajarilmayapti", unauthorized: "Sessiya tugadi, qayta kiring", locked: "Qulflangan", forbidden: "Ruxsat yo‘q", not_found: "Topilmadi", validation_error: "Kiritilgan qiymatlarni tekshiring", conflict: "Ziddiyat", invalid_transition: "Bunday holat o‘zgarishiga ruxsat yo‘q", invalid_pin: "PIN noto‘g‘ri", pin_required: "PIN kerak", rate_limited: "Urinishlar juda ko‘p, bir daqiqa kuting", kill_switch_active: "Favqulodda to‘xtatish yoqilgan", workspace_required: "Ish maydonini tanlang", invalid_launch_code: "Havola yaroqsiz, ishlatilgan yoki eskirgan", internal_error: "Ichki xato", network: "Tarmoq xatosi: backend bilan aloqa yo‘q" },
 };
 export default uz;

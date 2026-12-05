@@ -1,6 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useDevices, useSettings } from "../api/hooks";
 import type { Device, Page, Settings, Workspace } from "../api/types";
@@ -28,6 +29,13 @@ export default function SettingsPage() {
   return (
     <div className="page">
       <h1 className="page__title">{t("settings.title")}</h1>
+      <section className="panel">
+        <div className="page__head">
+          <h2>{t("ai.title")}</h2>
+          <Link className="btn btn--small" to="/settings/ai">{t("ai.title")} →</Link>
+        </div>
+        <p className="small muted">{t("ai.intro")}</p>
+      </section>
       <GeneralSection />
       <PinSection />
       <SecuritySection />
@@ -43,11 +51,9 @@ function GeneralSection() {
   const queryClient = useQueryClient();
   const { setAutoLockMinutes } = useAuth();
   const settings = useSettings();
-  const zones = useMemo(timeZones, []);
-  const [form, setForm] = useState<Settings | null>(null);
-  useEffect(() => {
-    if (settings.data && !form) setForm(settings.data);
-  }, [settings.data, form]);
+  const zones = useMemo(() => timeZones(), []);
+  const [draft, setForm] = useState<Settings | null>(null);
+  const form = draft ?? settings.data ?? null;
 
   const save = useMutation({
     mutationFn: (body: Partial<Settings>) => api<Settings>("/settings", { method: "PUT", body }),
@@ -237,22 +243,18 @@ function WorkspacesSection() {
   const { t } = useTranslation();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [all, setAll] = useState<Workspace[] | null>(null);
   const [editing, setEditing] = useState<Workspace | "new" | null>(null);
-
-  const load = async () => {
-    try {
-      setAll((await api<Page<Workspace>>("/workspaces?include_archived=true")).items);
-    } catch (e) {
-      toast.error(e);
-    }
-  };
+  // Prefix ["workspaces"] is shared with the workspace switcher, so one invalidation refreshes both.
+  const allQuery = useQuery({
+    queryKey: ["workspaces", "all"],
+    queryFn: () => api<Page<Workspace>>("/workspaces?include_archived=true"),
+  });
+  const all = allQuery.data?.items ?? null;
   useEffect(() => {
-    void load();
-  }, []);
+    if (allQuery.error) toast.error(allQuery.error);
+  }, [allQuery.error, toast]);
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-    await load();
   };
 
   async function submit(draft: WorkspaceDraft) {

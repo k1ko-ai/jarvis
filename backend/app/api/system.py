@@ -47,7 +47,9 @@ async def kill(ctx: Auth, runtime: RuntimeDep, db: DbDep) -> dict[str, object]:
 async def resume(body: ResumeIn, ctx: Auth, runtime: RuntimeDep, db: DbDep) -> dict[str, object]:
     retry_after = runtime.pin_throttle.retry_after(ctx.device_id)
     if retry_after > 0:
-        raise ApiError(429, "rate_limited", "Too many wrong PIN attempts", {"retry_after_s": round(retry_after)})
+        raise ApiError(
+            429, "rate_limited", "Too many wrong PIN attempts", {"retry_after_s": round(retry_after)}
+        )
     user = await get_user(db)
     if user.pin_hash is None or not verify_pin(user.pin_hash, body.pin):
         runtime.pin_throttle.failure(ctx.device_id)

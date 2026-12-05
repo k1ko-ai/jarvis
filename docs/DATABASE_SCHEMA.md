@@ -106,58 +106,104 @@ CREATE TABLE projects (
   UNIQUE (workspace_id, name)
 );
 
--- [P2]
+-- [P2] (D-10: agent_id, override, archived)
 CREATE TABLE conversations (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id),
   project_id TEXT REFERENCES projects(id),
   title TEXT,
+  agent_id TEXT NOT NULL DEFAULT 'personal_assistant' REFERENCES agent_profiles(id),
+  override_provider_id TEXT REFERENCES providers(id),   -- выбор модели для этого разговора (NULL = роль агента)
+  override_model TEXT,
   summary TEXT,                        -- rolling summary
+  summary_upto_message_id TEXT,        -- последнее сообщение, вошедшее в summary
+  archived INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  CHECK ((override_provider_id IS NULL) = (override_model IS NULL))
 );
+CREATE INDEX ix_conv_ws ON conversations(workspace_id, updated_at);
 
+-- [P2] (D-10: client_msg_id, status, provider/agent/role, used_json, attachments_json)
 CREATE TABLE messages (
   id TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  client_msg_id TEXT,                  -- ULID клиента (outbox телефона, D-08); повтор POST → тот же message
   role TEXT NOT NULL CHECK (role IN ('user','assistant','tool','system')),
-  content TEXT NOT NULL,
-  language TEXT,
+  content TEXT NOT NULL,               -- для user в PII-workspace — уже замаскированный текст (CG-1)
+  status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('streaming','done','cancelled','error')),
+  error_code TEXT,
+  language TEXT,                       -- ru | uz | en
   modality TEXT NOT NULL DEFAULT 'text' CHECK (modality IN ('text','voice')),
   tool_calls_json TEXT CHECK (tool_calls_json IS NULL OR json_valid(tool_calls_json)),
+  attachments_json TEXT CHECK (attachments_json IS NULL OR json_valid(attachments_json)),  -- [{upload_id,name,mime,size}]
+  agent_id TEXT,
+  provider_id TEXT,
   model TEXT,
+  model_role TEXT,
+  used_json TEXT CHECK (used_json IS NULL OR json_valid(used_json)),  -- блок «что я использовал»: агент, модель, инструменты, fallback
   tokens_in INTEGER, tokens_out INTEGER,
-  feedback INTEGER,                    -- -1 / 0 / 1
-  created_at TEXT NOT NULL
+  run_id TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (conversation_id, client_msg_id)
 );
 CREATE INDEX ix_messages_conv ON messages(conversation_id, created_at);
+
+-- [P2] (D-10) Временные вложения: файл в <data>/uploads, удаляются через 24 ч, если не прикреплены
+CREATE TABLE uploads (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT                      -- NULL после прикрепления к сообщению
+);
 ```
+
+Оценки (`messages.feedback` из первой версии схемы) не хранятся в `messages`: единственный источник — `feedback_events` (D-10).
 
 ## 3. Провайдеры и расход
 
 ```sql
--- [P2]
+-- [P2] (D-10: is_default, settings_json, monthly_budget_usd, статус и кэш моделей)
 CREATE TABLE providers (
   id TEXT PRIMARY KEY,                 -- 'openai', 'anthropic', 'google', 'custom_xyz'
   kind TEXT NOT NULL CHECK (kind IN ('openai','anthropic','google','openai_compatible')),
   display_name TEXT NOT NULL,
-  base_url TEXT,
-  secret_ref TEXT NOT NULL,            -- имя в SecretStore, НЕ сам ключ
+  base_url TEXT,                       -- обязателен для openai_compatible
+  secret_ref TEXT NOT NULL,            -- имя в SecretStore (provider.<id>.api_key), НЕ сам ключ
   enabled INTEGER NOT NULL DEFAULT 1,
-  pricing_json TEXT CHECK (pricing_json IS NULL OR json_valid(pricing_json)),  -- {model: {in_per_mtok, out_per_mtok}}
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE model_roles (
-  role TEXT PRIMARY KEY CHECK (role IN ('main','reasoning','coding','research','fast','summarization','voice_stt','voice_tts','embedding','vision')),
-  provider_id TEXT NOT NULL REFERENCES providers(id),
-  model TEXT NOT NULL,
-  params_json TEXT CHECK (params_json IS NULL OR json_valid(params_json)),
-  fallback_provider_id TEXT REFERENCES providers(id),
-  fallback_model TEXT,
-  fallback_policy TEXT NOT NULL DEFAULT 'ask' CHECK (fallback_policy IN ('never','ask','auto')),
+  is_default INTEGER NOT NULL DEFAULT 0,
+  settings_json TEXT CHECK (settings_json IS NULL OR json_valid(settings_json)),  -- timeout_s, organization, region …
+  pricing_json TEXT CHECK (pricing_json IS NULL OR json_valid(pricing_json)),  -- {model: {in_per_mtok, out_per_mtok}} — вводит владелец
+  monthly_budget_usd REAL CHECK (monthly_budget_usd IS NULL OR monthly_budget_usd >= 0),  -- NULL = без лимита провайдера
+  models_json TEXT CHECK (models_json IS NULL OR json_valid(models_json)),  -- кэш списка моделей из API провайдера
+  models_fetched_at TEXT,
+  status TEXT NOT NULL DEFAULT 'unknown' CHECK (status IN ('unknown','ok','error','disabled')),
+  status_error TEXT,                   -- код ошибки после redaction, без тела ответа
+  status_checked_at TEXT,
+  created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE UNIQUE INDEX ux_providers_default ON providers(is_default) WHERE is_default = 1;
+
+-- [P2] Все 10 ролей создаются миграцией; provider_id/model = NULL, пока владелец не назначит (D-10)
+CREATE TABLE model_roles (
+  role TEXT PRIMARY KEY CHECK (role IN ('main','reasoning','coding','research','fast','summarization','voice_stt','voice_tts','embedding','vision')),
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  model TEXT,
+  params_json TEXT CHECK (params_json IS NULL OR json_valid(params_json)),
+  fallback_provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  fallback_model TEXT,
+  fallback_policy TEXT NOT NULL DEFAULT 'ask' CHECK (fallback_policy IN ('never','ask','auto')),
+  model_status TEXT NOT NULL DEFAULT 'unknown' CHECK (model_status IN ('unknown','available','unavailable')),
+  model_checked_at TEXT,
+  updated_at TEXT NOT NULL
+);
+-- Политики по умолчанию (D-03, MVP_PHASE_SPECS): ask — main/reasoning/coding/research/voice_stt/voice_tts/vision; auto — fast/summarization; never — embedding.
 
 -- [P2] Какие провайдеры разрешены для workspace (защитная мера CG-1)
 CREATE TABLE workspace_providers (
@@ -173,12 +219,14 @@ CREATE TABLE agent_profiles (
   instructions_md TEXT NOT NULL,      -- версия, одобренная владельцем
   instructions_version INTEGER NOT NULL DEFAULT 1,
   model_role TEXT NOT NULL REFERENCES model_roles(role),
-  allowed_tools_json TEXT NOT NULL,   -- подмножество реестра; не может превышать policy
+  allowed_tools_json TEXT NOT NULL CHECK (json_valid(allowed_tools_json)),  -- подмножество реестра; не может превышать policy
+  max_level INTEGER NOT NULL DEFAULT 1,  -- D-02: потолок уровня риска для профиля
   enabled INTEGER NOT NULL DEFAULT 1,
   available_from_phase INTEGER NOT NULL,
   updated_at TEXT NOT NULL
 );
 
+-- [P2] Пишется для каждого вызова, включая ошибки и отменённые (D-10: run_id, agent_id, fallback, cost_known)
 CREATE TABLE llm_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,
@@ -186,14 +234,34 @@ CREATE TABLE llm_usage (
   model TEXT NOT NULL,
   role TEXT NOT NULL,
   tokens_in INTEGER NOT NULL, tokens_out INTEGER NOT NULL,
-  cost_usd REAL,
+  cost_usd REAL,                       -- NULL, если владелец не ввёл цену модели
   latency_ms INTEGER,
   ok INTEGER NOT NULL,
   error_code TEXT,
+  fallback INTEGER NOT NULL DEFAULT 0, -- 1 = вызов через fallback-провайдера
+  run_id TEXT, agent_id TEXT,
   task_id TEXT, conversation_id TEXT, workspace_id TEXT
 );
 CREATE INDEX ix_usage_ts ON llm_usage(ts);
+CREATE INDEX ix_usage_provider_ts ON llm_usage(provider_id, ts);
+
+-- [P2] Перенесена из P3 (D-07); колонки провайдера/модели/роли добавлены D-10 (критерий 11 Phase 2)
+CREATE TABLE feedback_events (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+  kind TEXT NOT NULL CHECK (kind IN ('thumbs_up','thumbs_down','correction','edit','cancel','reject_approval','retry_rephrase')),
+  message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+  conversation_id TEXT,
+  task_id TEXT, skill_id TEXT,
+  content TEXT,                        -- комментарий или исправленный текст (после redaction)
+  agent_id TEXT, provider_id TEXT, model TEXT, model_role TEXT,  -- снимок на момент ответа
+  processed INTEGER NOT NULL DEFAULT 0,  -- Phase 3L
+  created_at TEXT NOT NULL
+);
+CREATE INDEX ix_feedback_ws ON feedback_events(workspace_id, created_at);
 ```
+
+**Бюджет (D-10):** месячный лимит — на провайдера (`providers.monthly_budget_usd`) и общий (`settings` ключ `llm.monthly_budget_usd`). Месяц — календарный в часовом поясе владельца. 80% → предупреждение (WS `notification` + Dashboard), 100% → вызовы отклоняются с `budget_exceeded`. Вызовы без цены модели (`cost_usd IS NULL`) в сумму не попадают: UI показывает «цена не задана — бюджет не контролируется» для такой модели.
 
 ## 4. Память
 
@@ -229,15 +297,7 @@ CREATE VIRTUAL TABLE memory_fts USING fts5(content, item_id UNINDEXED, tokenize=
 -- sqlite-vec (размерность задаётся моделью; пример 1536)
 CREATE VIRTUAL TABLE memory_vec USING vec0(item_id TEXT PRIMARY KEY, embedding float[1536]);
 
-CREATE TABLE feedback_events (
-  id TEXT PRIMARY KEY,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
-  kind TEXT NOT NULL CHECK (kind IN ('thumbs_up','thumbs_down','correction','edit','cancel','reject_approval','retry_rephrase')),
-  message_id TEXT, task_id TEXT, skill_id TEXT,
-  content TEXT,
-  processed INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL
-);
+-- feedback_events создаётся в Phase 2 (§3, D-07/D-10)
 ```
 
 ## 5. Задачи
@@ -248,7 +308,7 @@ CREATE TABLE tasks (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id),
   project_id TEXT REFERENCES projects(id),
-  -- conversation_id добавляется в Phase 2: ALTER TABLE tasks ADD COLUMN conversation_id TEXT REFERENCES conversations(id);
+  conversation_id TEXT REFERENCES conversations(id),  -- [P2] ALTER TABLE в миграции 0002; задача, созданная из чата
   title TEXT NOT NULL,
   description TEXT,
   goal TEXT,
@@ -535,6 +595,7 @@ CREATE TABLE risks (
 
 ## 10. Сиды (единственные начальные данные)
 - `workspaces`: одна запись `Personal` (kind=personal). Компании (DREAMS DESTINATIONS LLC, GO FOR VISA) создаёт владелец в мастере настройки — в код не зашиваются.
-- `agent_profiles`: 11 профилей с базовыми инструкциями (`available_from_phase` определяет, когда профиль появляется в UI).
+- `agent_profiles` (Phase 2): 11 профилей из MASTER_ARCHITECTURE §5.1 с базовыми инструкциями (`available_from_phase` определяет, когда профиль появляется в UI; в Phase 2 доступен только `personal_assistant`).
+- `model_roles` (Phase 2): 10 ролей без провайдера и модели, с политиками fallback по умолчанию. Провайдеры не сидируются: их добавляет владелец.
 - `settings`: значения по умолчанию из конфига.
 - Никаких демо-KPI, демо-задач, демо-памяти.

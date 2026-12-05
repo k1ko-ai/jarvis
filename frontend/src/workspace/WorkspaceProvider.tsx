@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Page, Workspace } from "../api/types";
 import { platform } from "../platform";
@@ -20,10 +20,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<string | null>(() => platform.readPreference("workspace"));
   const workspaces = useMemo(() => query.data?.items ?? [], [query.data]);
   const current = workspaces.find((w) => w.id === selected) ?? workspaces[0] ?? null;
-
-  useEffect(() => {
-    if (current && current.id !== selected) setSelected(current.id);
-  }, [current, selected]);
 
   const value = useMemo<WorkspaceApi>(
     () => ({

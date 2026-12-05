@@ -79,9 +79,12 @@ def test_wrong_pin_attempts_are_throttled(client: TestClient, owner: Device, clo
     assert blocked.status_code == 429
 
     clock.advance(61)
-    assert client.post(
-        "/api/v1/auth/session", json={"device_token": owner.device_token, "pin": TEST_PIN}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/session", json={"device_token": owner.device_token, "pin": TEST_PIN}
+        ).status_code
+        == 200
+    )
 
 
 def test_pin_change_requires_old_pin(client: TestClient, owner: Device) -> None:
@@ -109,7 +112,9 @@ def test_session_auto_locks_after_idle(client: TestClient, owner: Device, clock:
     assert wrong.status_code == 401
     assert client.get("/api/v1/settings", headers=owner.headers).status_code == 423
 
-    assert client.post("/api/v1/auth/unlock", json={"pin": TEST_PIN}, headers=owner.headers).status_code == 200
+    assert (
+        client.post("/api/v1/auth/unlock", json={"pin": TEST_PIN}, headers=owner.headers).status_code == 200
+    )
     assert client.get("/api/v1/settings", headers=owner.headers).status_code == 200
 
 
@@ -188,5 +193,7 @@ def test_devices_list_and_rename(client: TestClient, owner: Device) -> None:
     assert [d["name"] for d in items] == ["Laptop", "Phone"]
     assert [d["current"] for d in items] == [True, False]
 
-    renamed = client.patch(f"/api/v1/devices/{owner.device_id}", json={"name": "Zenbook"}, headers=owner.headers)
+    renamed = client.patch(
+        f"/api/v1/devices/{owner.device_id}", json={"name": "Zenbook"}, headers=owner.headers
+    )
     assert renamed.json()["name"] == "Zenbook"

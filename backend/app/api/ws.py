@@ -26,9 +26,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         with contextlib.suppress(Exception):
             await websocket.close(code=WS_CLOSE_UNAUTHORIZED)
         return
-    token = message.get("token") if isinstance(message, dict) and message.get("type") == "auth" else None
-    session = runtime.sessions.get(token) if isinstance(token, str) else None
-    if session is None or session.locked:
+    raw_token = message.get("token") if isinstance(message, dict) and message.get("type") == "auth" else None
+    token = raw_token if isinstance(raw_token, str) else None
+    session = runtime.sessions.get(token) if token else None
+    if token is None or session is None or session.locked:
         await websocket.close(code=WS_CLOSE_UNAUTHORIZED)
         return
     connection = Connection(websocket=websocket, device_id=session.device_id, token_hash=hash_token(token))

@@ -34,9 +34,13 @@ class ProjectPatch(BaseModel):
 
 def out(project: Project, open_tasks: int = 0) -> dict[str, object]:
     return {
-        "id": project.id, "workspace_id": project.workspace_id, "name": project.name,
-        "description": project.description, "status": project.status,
-        "created_at": project.created_at, "open_tasks": open_tasks,
+        "id": project.id,
+        "workspace_id": project.workspace_id,
+        "name": project.name,
+        "description": project.description,
+        "status": project.status,
+        "created_at": project.created_at,
+        "open_tasks": open_tasks,
     }
 
 
@@ -50,7 +54,9 @@ async def _flush_unique(db: DbDep) -> None:
 
 
 @router.get("")
-async def list_projects(workspace_id: WorkspaceId, db: DbDep, status: ProjectStatus | None = None) -> dict[str, object]:
+async def list_projects(
+    workspace_id: WorkspaceId, db: DbDep, status: ProjectStatus | None = None
+) -> dict[str, object]:
     repo = ProjectRepository(db, workspace_id)
     conditions = [Project.status == status] if status else []
     projects = await repo.list(*conditions, order_by=Project.created_at.desc())
@@ -69,8 +75,12 @@ async def list_projects(workspace_id: WorkspaceId, db: DbDep, status: ProjectSta
 @router.post("", status_code=201)
 async def create_project(body: ProjectIn, workspace_id: WorkspaceId, db: DbDep) -> dict[str, object]:
     project = Project(
-        id=new_id(), workspace_id=workspace_id, name=body.name.strip(),
-        description=body.description, status=body.status, created_at=now_iso(),
+        id=new_id(),
+        workspace_id=workspace_id,
+        name=body.name.strip(),
+        description=body.description,
+        status=body.status,
+        created_at=now_iso(),
     )
     ProjectRepository(db, workspace_id).add(project)
     await _flush_unique(db)
@@ -79,7 +89,9 @@ async def create_project(body: ProjectIn, workspace_id: WorkspaceId, db: DbDep) 
 
 
 @router.patch("/{project_id}")
-async def update_project(project_id: str, body: ProjectPatch, workspace_id: WorkspaceId, db: DbDep) -> dict[str, object]:
+async def update_project(
+    project_id: str, body: ProjectPatch, workspace_id: WorkspaceId, db: DbDep
+) -> dict[str, object]:
     project = await ProjectRepository(db, workspace_id).get(project_id)
     if project is None:
         raise not_found("Project")

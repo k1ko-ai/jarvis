@@ -53,7 +53,7 @@
     Rules: REPLIT_MASTER_PROMPT.md still applies. Only Phase N is authorized.
     Work on branch phase-N-<name>. Post the plan (≤ 25 lines) and wait for "Plan approved".
     ```
-17. Перед Phase 2 добавьте в Secrets Replit `OPENAI_API_KEY`. Лучше отдельный ключ для разработки с маленьким лимитом расходов в кабинете провайдера. Перед Phase 2b добавьте `ANTHROPIC_API_KEY` и `GOOGLE_API_KEY`, если планируете их использовать.
+17. Перед Phase 2 (2b объединена с 2, D-07) заведите ключи разработки с маленьким лимитом расходов в кабинете провайдера. На Windows ключ вводится в Settings → AI Providers (или `scripts\set-secret.ps1`) и хранится в Windows Credential Manager. На Replit/Linux без keyring — переменные окружения `JARVIS_SECRET_PROVIDER_OPENAI_API_KEY`, `JARVIS_SECRET_PROVIDER_ANTHROPIC_API_KEY`, `JARVIS_SECRET_PROVIDER_GOOGLE_API_KEY` (имя секрета `provider.<id>.api_key`, D-10).
 18. После Phase 3 MVP готов. Соберите и установите его на Zenbook (Phase 1b, DEPLOYMENT_GUIDE_WINDOWS.md) и неделю пользуйтесь им каждый день до старта Phase 4.
 
 ## Правила, которые не меняются

@@ -15,17 +15,13 @@ def test_settings_defaults_are_local_and_non_secret() -> None:
     assert settings.data_dir == REPO_ROOT / ".jarvis-data"
 
 
-def test_missing_config_file_falls_back_to_defaults(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_missing_config_file_falls_back_to_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JARVIS_CONFIG_FILE", str(tmp_path / "absent.toml"))
 
     assert load_settings().port == 8000
 
 
-def test_toml_config_loads_and_environment_overrides(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_toml_config_loads_and_environment_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config_path = tmp_path / "config.toml"
     config_path.write_text(
         '[app]\nenv = "test"\nhost = "127.0.0.1"\nport = 8001\nlog_level = "debug"\n',

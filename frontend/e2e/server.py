@@ -21,8 +21,31 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "backend"))
 
 from app.config import Settings  # noqa: E402
+from app.llm.fake import FakeLLMProvider, FakeTurn  # noqa: E402
+from app.llm.types import ChatRequest  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.platform.secrets import MemorySecretStore  # noqa: E402
+
+
+def _script(provider_id: str):  # type: ignore[no-untyped-def]
+    """Deterministic replies keyed by words in the owner's message (synthetic data only)."""
+
+    def reply(request: ChatRequest) -> FakeTurn:
+        text = request.messages[-1].content.lower() if request.messages else ""
+        if "fail" in text and provider_id != "backup":
+            return FakeTurn(error="server_error")
+        if "slow" in text:
+            return FakeTurn(text="Long answer, word by word. " * 200, chunk_delay_s=0.05)
+        if provider_id == "backup":
+            return FakeTurn(text="Backup model answer.")
+        return FakeTurn(text="**Готово.** Это синтетический ответ.\n\n- первый пункт\n- второй пункт")
+
+    return reply
+
+
+def fake_factory(*, kind: str, provider_id: str, api_key: str | None, **_: object) -> FakeLLMProvider:
+    """No network and no real keys in the browser suite: every provider is a FakeLLMProvider."""
+    return FakeLLMProvider(provider_id, script=_script(provider_id), models=("fake-small", "fake-large"))
 
 
 def main() -> None:
@@ -34,13 +57,15 @@ def main() -> None:
         env="test", port=port, data_dir=data_dir, frontend_dist=REPO / "frontend" / "dist",
         secret_backend="memory", log_level="WARNING",
     )
-    app = create_app(settings, secret_store=MemorySecretStore(), print_launch_link=False)
+    app = create_app(
+        settings, secret_store=MemorySecretStore(), print_launch_link=False, provider_factory=fake_factory
+    )
     original = app.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(4)]
+            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(6)]
             (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
             yield state
 

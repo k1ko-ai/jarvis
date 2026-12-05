@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { useHealth, useProjects, useRecentAudit, useSettings, useSystemStatus, useTasks } from "../api/hooks";
 import type { Task } from "../api/types";
+import { useProvidersStatus } from "../api/ai";
 import { formatUptime, useFormatDate } from "../lib/format";
+import { BudgetMeter } from "../components/BudgetMeter";
 import { auditLabel } from "./ActivityPage";
 
 function greetingKey(timeZone: string | undefined): string {
@@ -80,6 +82,7 @@ export default function DashboardPage() {
             <dd className="mono">{health.data ? formatUptime(health.data.uptime_s) : "—"}</dd>
           </dl>
         </Card>
+        <ProvidersCard />
         <Card title={t("dash.today")} to="/tasks?view=today" count={today.data?.items.length}>
           <TaskMiniList tasks={today.data?.items} loading={today.isLoading} />
         </Card>
@@ -119,5 +122,42 @@ export default function DashboardPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+function ProvidersCard() {
+  const { t } = useTranslation();
+  const status = useProvidersStatus();
+  const data = status.data;
+  const main = data?.roles.find((r) => r.role === "main");
+  const global = data?.budgets.find((b) => b.scope === "global");
+  return (
+    <Card title={t("ai.widget")} to="/settings/ai">
+      {!data ? (
+        <p className="muted">{status.isError ? t("app.error") : t("app.loading")}</p>
+      ) : data.providers.length === 0 ? (
+        <p className="muted">{t("chat.noModel")} <Link className="link" to="/settings/ai">{t("chat.setupModel")} →</Link></p>
+      ) : (
+        <>
+          <ul className="mini-list">
+            {data.providers.map((p) => {
+              const state = !p.key_set || !p.enabled ? "unknown" : p.status === "ok" ? "ok" : p.status === "error" ? "error" : "unknown";
+              return (
+                <li key={p.id}>
+                  <span className={`status status--${state === "ok" ? "ok" : state === "error" ? "offline" : "degraded"}`}><span className="status__dot" /></span>
+                  <span className="mini-list__title">{p.display_name}</span>
+                  <span className="mini-list__meta">{p.key_set ? t(`ai.status.${state}`) : t("ai.keyMissing")}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <dl className="kv">
+            <dt>{t("ai.roleNames.main")}</dt>
+            <dd className="mono">{main?.model ? `${main.provider_id} · ${main.model}` : t("ai.unassigned")}</dd>
+          </dl>
+        </>
+      )}
+      {global && <BudgetMeter budget={global} />}
+    </Card>
   );
 }

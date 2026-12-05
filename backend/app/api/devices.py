@@ -21,8 +21,11 @@ class DeviceRename(BaseModel):
 
 def _out(device: Device, current_id: str) -> dict[str, object]:
     return {
-        "id": device.id, "name": device.name, "created_at": device.created_at,
-        "last_seen_at": device.last_seen_at, "revoked_at": device.revoked_at,
+        "id": device.id,
+        "name": device.name,
+        "created_at": device.created_at,
+        "last_seen_at": device.last_seen_at,
+        "revoked_at": device.revoked_at,
         "current": device.id == current_id,
     }
 
@@ -55,7 +58,11 @@ async def revoke_device(device_id: str, ctx: Auth, runtime: RuntimeDep, db: DbDe
     closed = await runtime.hub.close_where(device_id=device_id)
     if device.revoked_at is None:
         device.revoked_at = now_iso()
-        await audit.append(db, "device.revoke", target=device_id,
-                           data={"by_device": ctx.device_id, "sessions": len(tokens), "sockets": closed})
+        await audit.append(
+            db,
+            "device.revoke",
+            target=device_id,
+            data={"by_device": ctx.device_id, "sessions": len(tokens), "sockets": closed},
+        )
         await db.commit()
     return _out(device, ctx.device_id)

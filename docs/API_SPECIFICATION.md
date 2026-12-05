@@ -41,14 +41,17 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 | GET | `/secrets` | Список имён: `[{name, set, last4}]` — значения никогда |
 | PUT | `/secrets/{name}` | `{value}` → сохранить в SecretStore |
 | DELETE | `/secrets/{name}` | Удалить |
-| GET/POST | `/providers` | Список / добавление провайдера |
-| PATCH/DELETE | `/providers/{id}` | |
-| POST | `/providers/{id}/test` | Тестовый запрос → `{ok, latency_ms, error?}` |
-| GET | `/providers/{id}/models` | Список моделей из API провайдера |
-| GET/PUT | `/model-roles` | Назначение ролей `{role: {provider_id, model, params, fallback_provider_id, fallback_model, fallback_policy: never|ask|auto}}`; роли: main, reasoning, coding, research, fast, summarization, voice_stt, voice_tts, embedding, vision |
-| POST | `/runs/{run_id}/fallback` | `{decision: once|session|no}` — ответ на запрос fallback при политике `ask` |
-| GET/PUT | `/workspaces/{id}/providers` | Разрешённые провайдеры для workspace (PII) |
-| GET | `/usage?period=day|month&group_by=model|role|workspace` | Расход |
+| GET/POST | `/providers` | Список / добавление. POST `{id, kind, display_name, base_url?, api_key?, settings?, monthly_budget_usd?}`: `api_key` сразу уходит в SecretStore под именем `provider.<id>.api_key` и нигде не возвращается. Ответ: `{…, key_set: bool, status, status_error, budget: {limit_usd, spent_usd, ratio}}` |
+| PATCH/DELETE | `/providers/{id}` | PATCH `{display_name?, base_url?, enabled?, is_default?, settings?, pricing?, monthly_budget_usd?}`. DELETE удаляет и ключ; роли с этим провайдером становятся неназначенными |
+| PUT/DELETE | `/providers/{id}/key` | `{api_key}` — заменить / удалить ключ (204). Аудит: только имя |
+| POST | `/providers/{id}/test` | Тестовый запрос → `{ok, latency_ms, error?: {code, message}}`; обновляет статус |
+| GET | `/providers/{id}/models?refresh=1` | Список моделей из API провайдера (кэш в `providers.models_json`) |
+| GET/PUT | `/model-roles` | Назначение ролей `{role: {provider_id, model, params, fallback_provider_id, fallback_model, fallback_policy: never|ask|auto}}`; роли: main, reasoning, coding, research, fast, summarization, voice_stt, voice_tts, embedding, vision. Применяется со следующего вызова, без перезапуска |
+| POST | `/runs/{run_id}/fallback` | `{decision: once|session|no}` — ответ на запрос fallback при политике `ask`. `session` — до конца текущего разговора и до перезапуска backend |
+| GET/PUT | `/workspaces/{id}/providers` | Разрешённые провайдеры для workspace (PII). Пустой список в PII-workspace = никакой провайдер не разрешён |
+| GET | `/usage?period=day|month&group_by=provider|model|role|workspace` | Расход `{items:[{key, calls, tokens_in, tokens_out, cost_usd, cost_unknown_calls}], budget:{…}}` |
+| GET/PUT | `/usage/budget` | Общий месячный бюджет `{monthly_budget_usd: number \| null}` (settings `llm.monthly_budget_usd`) |
+| GET | `/providers/status` | Сводка для виджета Dashboard: провайдеры, роли с моделью и её доступностью, бюджет |
 
 ## 4. Workspaces и проекты
 
@@ -64,12 +67,15 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| GET/POST | `/conversations` | Список / создание |
+| GET/POST | `/conversations` | Список / создание `{title?, project_id?, agent_id?}` (scoped) |
+| PATCH/DELETE | `/conversations/{id}` | `{title?, agent_id?, override: {provider_id, model} \| null, archived?}` |
 | GET | `/conversations/{id}/messages` | История |
-| POST | `/conversations/{id}/messages` | `{content, attachments?: [file_ref], mode?: "auto"|"answer_only"}` → `202 {message_id, run_id}`; ответ стримится по WebSocket |
-| POST | `/runs/{run_id}/cancel` | Остановить генерацию |
-| POST | `/messages/{id}/feedback` | `{value: -1|1, comment?}` |
-| POST | `/uploads` | multipart → `{file_ref, name, size, mime}` (временное хранилище, 24 ч) |
+| POST | `/conversations/{id}/messages` | `{client_msg_id, content, attachments?: [upload_id], mode?: "auto"|"answer_only"}` → `202 {message_id, run_id, warnings?: [...]}`; ответ стримится по WebSocket. Повтор с известным `client_msg_id` → `200` с уже созданным сообщением, новый run не запускается (D-08/D-10). Kill switch → `409 kill_switch_active`; бюджет → `429 budget_exceeded`; в PII-workspace маскирование CG-1 добавляет `warnings: ["cg1_masked"]` |
+| POST | `/messages/{id}/retry` | Повторить ответ после ошибки (новый run) |
+| POST | `/runs/{run_id}/cancel` | Остановить генерацию; частичный ответ сохраняется со `status=cancelled` |
+| POST | `/messages/{id}/feedback` | `{kind: thumbs_up|thumbs_down|correction, comment?, corrected_text?}` → запись в `feedback_events` со снимком агента, провайдера, модели и роли |
+| POST | `/uploads` | raw body + header `X-File-Name` (percent-encoded name) (scoped; D-12) → `{upload_id, name, size, mime}`; txt, md, pdf, docx, xlsx, csv, png, jpg, webp; ≤ 20 МБ; временное хранилище, 24 ч. CG-1: в PII-workspace изображения и PDF → `422 cg1_blocked` |
+| GET | `/agents` | Профили: доступные в текущей фазе — `available: true` |
 
 ## 6. WebSocket `/ws`
 Первое сообщение клиента: `{"type":"auth","token":"..."}`. Далее сервер отправляет события:
@@ -77,7 +83,10 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 ```json
 {"type":"chat.delta","run_id":"…","text":"…"}
 {"type":"chat.tool","run_id":"…","tool":"web.search","status":"running|done|error","summary":"…"}
-{"type":"chat.done","run_id":"…","message_id":"…","usage":{"in":123,"out":456}}
+{"type":"chat.started","run_id":"…","conversation_id":"…","message_id":"…"}
+{"type":"chat.done","run_id":"…","message_id":"…","status":"done|cancelled|error","usage":{"in":123,"out":456},"error":{"code":"…","message":"…"}}
+{"type":"chat.fallback_request","run_id":"…","from":{"provider_id":"…","model":"…"},"to":{"provider_id":"…","model":"…"},"reason":"timeout|connection|rate_limited|server_error","cost_ratio":1.4}
+{"type":"chat.fallback_used","run_id":"…","to":{"provider_id":"…","model":"…"}}
 {"type":"task.created|task.updated|task.progress","task":{…}}
 {"type":"approval.requested","approval":{…}}
 {"type":"memory.written","item":{…}}
@@ -202,3 +211,5 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 
 ## 16. Коды ошибок
 `unauthorized, locked, forbidden, pin_required, invalid_pin, invalid_launch_code, invalid_transition, permission_denied, approval_required, kill_switch_active, not_found, validation_error, workspace_required, provider_error, provider_unavailable, budget_exceeded, not_supported_on_platform, conflict, rate_limited, internal_error`.
+
+Phase 2 (D-10): `provider_not_configured` (у роли нет провайдера/модели или нет ключа), `provider_not_allowed` (провайдер не разрешён для PII-workspace), `provider_auth` (ключ отклонён), `provider_timeout`, `provider_refused` (отказ модели по содержанию — без fallback), `model_unavailable`, `fallback_declined`, `cg1_blocked`, `unsupported_attachment`, `run_not_found`.

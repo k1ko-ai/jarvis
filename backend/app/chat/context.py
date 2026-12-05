@@ -1,0 +1,143 @@
+"""Prompt assembly: system prompt + profile + summary + history window + current turn.
+
+Short-term memory only (long-term memory is Phase 3). The history window is limited to
+40% of the model's context; when the stored history exceeds it, a rolling summary
+replaces the oldest turns (see ``summarize``).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.chat import attachments as att
+from app.chat import cg1
+from app.chat.language import LANGUAGE_NAMES
+from app.db.models import (
+    MESSAGE_ROWID,
+    AgentProfile,
+    Conversation,
+    Message,
+    Upload,
+    Workspace,
+    message_rowid_of,
+)
+from app.llm.types import ChatMessage, ImagePart
+
+DEFAULT_CONTEXT_TOKENS = 32_000
+HISTORY_SHARE = 0.4
+MAX_HISTORY_MESSAGES = 200
+
+
+def estimate_tokens(text: str) -> int:
+    """Cheap and conservative: ~3 characters per token for mixed ru/uz/en text."""
+    return len(text) // 3 + 1
+
+
+def context_tokens(params: dict[str, Any]) -> int:
+    try:
+        return max(4_000, int(params.get("context_tokens", DEFAULT_CONTEXT_TOKENS)))
+    except (TypeError, ValueError):
+        return DEFAULT_CONTEXT_TOKENS
+
+
+def system_prompt(
+    profile: AgentProfile,
+    workspace: Workspace,
+    timezone: str,
+    language: str,
+    summary: str | None,
+    truncated: bool,
+) -> str:
+    now = datetime.now(ZoneInfo(timezone))
+    lines = [
+        profile.instructions_md.strip(),
+        "",
+        "## Current context",
+        f"- Local time: {now.isoformat(timespec='minutes')} ({timezone}), {now.strftime('%A')}.",
+        f"- Workspace: {workspace.name}.",
+        f"- Reply language: {LANGUAGE_NAMES.get(language, 'Russian')}.",
+        "- Long-term memory is not available yet (Phase 3): do not claim to remember earlier conversations.",
+    ]
+    if workspace.contains_client_pii:
+        lines.append(
+            "- This workspace may contain client personal data (CG-1): never ask for passport numbers, "
+            "PINFL or biometric data; masked values stay masked."
+        )
+    if truncated:
+        lines.append("- Older messages are not shown; call `context.expand` if you need them.")
+    if summary:
+        lines += ["", "<conversation_summary>", summary.strip(), "</conversation_summary>"]
+    return "\n".join(lines)
+
+
+@dataclass
+class TurnInput:
+    text: str
+    images: tuple[ImagePart, ...]
+    masked: bool
+    attachment_names: list[str]
+
+
+def load_attachments(
+    store: att.UploadStore, uploads: list[Upload], enforce_cg1: bool
+) -> tuple[list[str], list[ImagePart], bool]:
+    """Text blocks (wrapped as untrusted data) and images of the turn's uploads."""
+    blocks: list[str] = []
+    images: list[ImagePart] = []
+    masked = False
+    for upload in uploads:
+        data = store.read(upload.id)
+        if att.is_image(upload.mime):
+            images.append(ImagePart(mime=upload.mime, data=data))
+            continue
+        text = att.extract_text(upload.mime, data)
+        if enforce_cg1:
+            result = cg1.mask(text)
+            text, masked = result.text, masked or result.masked
+        blocks.append(att.wrap_untrusted("attachment", upload.id, upload.name, text))
+    return blocks, images, masked
+
+
+async def history(
+    session: AsyncSession, conversation: Conversation, before_message_id: str, budget_tokens: int
+) -> tuple[list[ChatMessage], bool, int]:
+    """Messages after the summary point, newest first until the budget is spent.
+    Returns (messages oldest→newest, truncated?, tokens of the full unsummarised history)."""
+    query = select(Message).where(
+        Message.conversation_id == conversation.id,
+        Message.role.in_(("user", "assistant")),
+        MESSAGE_ROWID < message_rowid_of(before_message_id),
+        Message.status.in_(("done", "cancelled")),
+    )
+    if conversation.summary_upto_message_id:
+        query = query.where(MESSAGE_ROWID > message_rowid_of(conversation.summary_upto_message_id))
+    rows = (await session.scalars(query.order_by(MESSAGE_ROWID.desc()).limit(MAX_HISTORY_MESSAGES))).all()
+    picked: list[ChatMessage] = []
+    used = 0
+    total = 0
+    truncated = False
+    for row in rows:
+        cost = estimate_tokens(row.content)
+        total += cost
+        if truncated or used + cost > budget_tokens:
+            truncated = True
+            continue
+        used += cost
+        text = row.content
+        if row.attachments_json:
+            names = ", ".join(a.get("name", "?") for a in json.loads(row.attachments_json))
+            text = f"{text}\n[attachments: {names}]"
+        picked.append(ChatMessage.user(text) if row.role == "user" else ChatMessage.assistant(text))
+    picked.reverse()
+    # A provider needs the window to start with a user turn.
+    while picked and picked[0].role != "user":
+        picked.pop(0)
+        truncated = True
+    return picked, truncated, total

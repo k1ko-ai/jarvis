@@ -85,7 +85,8 @@ class EnvSecretStore:
 
     def names(self) -> list[str]:
         return sorted(
-            key[len(self.prefix) :].lower() for key, value in os.environ.items()
+            key[len(self.prefix) :].lower()
+            for key, value in os.environ.items()
             if key.startswith(self.prefix) and value
         )
 

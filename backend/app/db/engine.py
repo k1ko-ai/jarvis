@@ -82,6 +82,6 @@ def check_database(database_path: Path) -> bool:
     try:
         with sqlite3.connect(database_path, timeout=2) as connection:
             result = connection.execute("PRAGMA quick_check").fetchone()
-        return result == ("ok",)
+        return bool(result == ("ok",))
     except sqlite3.Error:
         return False

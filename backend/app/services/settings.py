@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.profiles import seed_profiles
 from app.core.clock import new_id, now_iso
 from app.core.errors import ApiError
 from app.db.models import AppUser, Setting, Workspace
@@ -17,25 +18,42 @@ LANGUAGES = ("ru", "en", "uz")
 DEFAULTS: dict[str, Any] = {
     "ui.auto_lock_minutes": 15,
     "system.kill_switch": {"active": False, "since": None},
+    # CG-1 stays open until the owner records a resolution after legal review (MASTER_BLUEPRINT §20).
+    "compliance.cg1": "open",
 }
 
 
 async def seed(session: AsyncSession) -> None:
     if await session.get(AppUser, 1) is None:
         session.add(
-            AppUser(id=1, display_name="", pin_hash=None, ui_language="ru",
-                    timezone="Asia/Tashkent", created_at=now_iso())
+            AppUser(
+                id=1,
+                display_name="",
+                pin_hash=None,
+                ui_language="ru",
+                timezone="Asia/Tashkent",
+                created_at=now_iso(),
+            )
         )
     personal = await session.scalar(select(Workspace).where(Workspace.kind == "personal"))
     if personal is None:
         session.add(
-            Workspace(id=new_id(), name="Personal", kind="personal", color="#5B8DEF",
-                      language="ru", currency="UZS", contains_client_pii=0, archived=0,
-                      created_at=now_iso())
+            Workspace(
+                id=new_id(),
+                name="Personal",
+                kind="personal",
+                color="#5B8DEF",
+                language="ru",
+                currency="UZS",
+                contains_client_pii=0,
+                archived=0,
+                created_at=now_iso(),
+            )
         )
     for key, value in DEFAULTS.items():
         if await session.get(Setting, key) is None:
             session.add(Setting(key=key, value_json=json.dumps(value), updated_at=now_iso()))
+    await seed_profiles(session)
     await session.commit()
 
 

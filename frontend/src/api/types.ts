@@ -22,3 +22,55 @@ export interface Task {
 export interface Device { id: string; name: string; created_at: string; last_seen_at: string | null; revoked_at: string | null; current: boolean }
 export interface AuditEntry { id: number; ts: string; actor: string; action: string; target: string | null; decision: string | null; data: Record<string, unknown> | null }
 export interface Page<T> { items: T[]; next_cursor?: number | null }
+
+// ---------------------------------------------------------------- Phase 2: AI chat and providers
+
+export type ProviderKind = "openai" | "anthropic" | "google" | "openai_compatible";
+export type FallbackPolicy = "never" | "ask" | "auto";
+export type BudgetState = "ok" | "warning" | "exceeded" | "unlimited";
+export interface Budget { scope: string; limit_usd: number | null; spent_usd: number; ratio: number | null; state: BudgetState }
+export interface ModelEntry { id: string; display_name: string | null }
+export interface Price { in_per_mtok: number; out_per_mtok: number }
+export interface Provider {
+  id: string; kind: ProviderKind; display_name: string; base_url: string | null; enabled: boolean; is_default: boolean;
+  key_set: boolean; settings: { timeout_s?: number; max_retries?: number }; pricing: Record<string, Price>;
+  monthly_budget_usd: number | null; budget: Budget; models: ModelEntry[]; models_fetched_at: string | null;
+  status: string | null; status_error: string | null; status_checked_at: string | null;
+}
+export interface ModelRole {
+  role: string; provider_id: string | null; model: string | null; params: Record<string, unknown>;
+  fallback_provider_id: string | null; fallback_model: string | null; fallback_policy: FallbackPolicy;
+  model_status: string | null; model_checked_at: string | null;
+}
+export interface ProvidersStatus {
+  providers: { id: string; display_name: string; status: string | null; status_error: string | null; checked_at: string | null; key_set: boolean; enabled: boolean }[];
+  roles: ModelRole[];
+  budgets: Budget[];
+}
+export interface TestResult { ok: boolean; latency_ms: number; models?: number; error?: { code: string; message: string } }
+export interface UsageRow { key: string; calls: number; tokens_in: number; tokens_out: number; cost_usd: number; cost_unknown_calls: number }
+export interface Agent { id: string; display_name: string; model_role: string; available: boolean; available_from_phase: number }
+
+export type MessageStatus = "streaming" | "done" | "cancelled" | "error";
+export type FeedbackKind = "thumbs_up" | "thumbs_down" | "correction";
+export interface Conversation {
+  id: string; workspace_id: string; project_id: string | null; title: string | null; agent_id: string;
+  override: { provider_id: string; model: string } | null; has_summary: boolean; archived: boolean; created_at: string; updated_at: string;
+}
+export interface Attachment { upload_id: string; name: string; mime: string; size: number }
+export interface UsedInfo {
+  agent: string; provider: string; provider_name: string; model: string; role: string;
+  tools: { name: string; ok: boolean }[];
+  fallback?: { from: { provider_id: string; model: string; error: string }; mode: string };
+}
+export interface ChatMessage {
+  id: string; conversation_id: string; client_msg_id: string | null; role: "user" | "assistant"; content: string;
+  status: MessageStatus; error_code: string | null; language: string | null; attachments: Attachment[];
+  used: UsedInfo | null; flags: { cg1_masked?: boolean }; tokens: { in: number | null; out: number | null } | null;
+  run_id: string | null; feedback: FeedbackKind | null; created_at: string;
+}
+export interface SendResult { message_id: string; assistant_message_id: string | null; run_id: string; duplicate: boolean; warnings: string[] }
+export interface FallbackRequest {
+  run_id: string; conversation_id: string; from: { provider_id: string; model: string }; to: { provider_id: string; model: string };
+  reason: string; error: string; cost_ratio: number | null;
+}
