@@ -30,6 +30,7 @@
   - WebSocket auth goes in the first message, never in the URL.
 - **PIN (argon2id).** Used for auto-lock (default 15 min), security settings, turning Emergency Stop off, restoring backups and L4 approvals.
 - **Origin/Host allow-lists** from `JARVIS_ALLOWED_ORIGINS` and `JARVIS_ALLOWED_HOSTS` (config, never hardcoded). On Replit, include the dev URL. On Windows: `tauri://localhost`, `http://tauri.localhost`, `http://127.0.0.1:*`; from Phase 3M also the laptop's tailnet name `https://<name>.<tailnet>.ts.net`. A mismatch returns 403.
+- **Portability (D-08).** No Windows-only import outside `app/platform/` and Windows tools; every path, host, port and origin comes from config; the backend test suite also runs on Ubuntu in CI. A new hard dependency on Windows is a review defect.
 - **Network binding.** The backend binds to `127.0.0.1` only, in every phase (the only exception is `JARVIS_ALLOW_NON_LOOPBACK=1` for Replit dev). Remote access exists only through `tailscale serve` (Phase 3M).
 - **Redaction.** One `redact()` from Phase 0 is reused by logging, audit and memory.
 - **Audit log.**
@@ -46,7 +47,7 @@
   - `X-Workspace-Id` header on scoped endpoints.
   - A parametrized cross-workspace leak test covers every repository.
 - **Secrets.**
-  - Only through `SecretStore`: env vars on Replit, `keyring` on Windows.
+  - Only through `SecretStore`: env vars on Replit, `keyring` on Windows, env/encrypted file on a Linux host (D-08).
   - Never returned by the API, logged, sent to the frontend or put in prompts.
 - **Untrusted data.** File, attachment and web content in prompts is wrapped in `<untrusted_data source=… id=…>`; the system prompt treats it as data, never instructions.
 - **D-02 groundwork.**
@@ -113,7 +114,7 @@
 **Usage:** write `llm_usage` for every call.
 
 **Chat:**
-- Tables `conversations` and `messages`; WS events `chat.delta`, `chat.tool`, `chat.done`, `assistant.status`, `notification`.
+- Tables `conversations` and `messages`. `messages.client_msg_id` (ULID from the client, unique per conversation): `POST` of a message with an already known `client_msg_id` returns the existing message instead of creating a new one — groundwork for the phone outbox (D-08). WS events `chat.delta`, `chat.tool`, `chat.done`, `assistant.status`, `notification`.
 - Cancel, language detection (reply in ru / uz-Latin / en), rolling summary when the window exceeds 40% of the context.
 - Attachments: txt, md, pdf, docx, xlsx/csv, images (via the `vision` role), wrapped as untrusted data.
 - **CG-1 enforcement:** while setting `compliance.cg1` ≠ `resolved` (default `open`), in workspaces with `contains_client_pii=1`: reject image and PDF attachments with a clear message; detect Uzbek passport numbers and 14-digit PINFL in text → warn, mask before any provider call, never write to memory. Tests use synthetic data only. These are defensive measures, not compliance approval.
