@@ -50,6 +50,7 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 | POST | `/runs/{run_id}/fallback` | `{decision: once|session|no}` — ответ на запрос fallback при политике `ask`. `session` — до конца текущего разговора и до перезапуска backend |
 | GET/PUT | `/workspaces/{id}/providers` | Разрешённые провайдеры для workspace (PII). Пустой список в PII-workspace = никакой провайдер не разрешён |
 | GET | `/usage?period=day|month&group_by=provider|model|role|workspace` | Расход `{items:[{key, calls, tokens_in, tokens_out, cost_usd, cost_unknown_calls}], budget:{…}}` |
+| GET/PUT | `/usage/budget` | Общий месячный бюджет `{monthly_budget_usd: number \| null}` (settings `llm.monthly_budget_usd`) |
 | GET | `/providers/status` | Сводка для виджета Dashboard: провайдеры, роли с моделью и её доступностью, бюджет |
 
 ## 4. Workspaces и проекты

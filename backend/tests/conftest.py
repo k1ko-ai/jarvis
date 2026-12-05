@@ -61,6 +61,7 @@ def make_settings(data_dir: Path, **overrides: object) -> Settings:
         "frontend_dist": data_dir / "no-frontend",
         "allowed_hosts": ["testserver", "127.0.0.1:*"],
         "secret_backend": "memory",
+        "llm_check_interval_s": 0,
     }
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]

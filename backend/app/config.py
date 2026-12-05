@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     launch_code_ttl_s: int = Field(default=300, ge=10, le=3600)
     session_ttl_hours: int = Field(default=12, ge=1, le=168)
     secret_backend: Literal["auto", "keyring", "env", "memory"] = "auto"  # noqa: S105 (backend name)
+    # Provider/model availability check (Phase 2): at startup, then every N seconds; 0 disables.
+    llm_check_interval_s: int = Field(default=3600, ge=0)
 
     @field_validator("allowed_origins", "allowed_hosts", mode="before")
     @classmethod

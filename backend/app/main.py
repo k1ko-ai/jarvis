@@ -19,19 +19,34 @@ from fastapi import APIRouter, FastAPI
 from fastapi.responses import FileResponse
 
 from app import __version__
-from app.api import audit, auth, devices, health, projects, secrets, system, tasks, workspaces, ws
+from app.api import (
+    audit,
+    auth,
+    devices,
+    health,
+    projects,
+    providers,
+    secrets,
+    system,
+    tasks,
+    workspaces,
+    ws,
+)
 from app.api import settings as settings_api
 from app.config import Settings, check_bind_host, load_settings
 from app.core.errors import ApiError, install_error_handlers
 from app.db.engine import check_database, create_engine, create_sessionmaker, upgrade_database
+from app.llm.factory import build_provider
 from app.ops.logging import configure_logging
 from app.platform import get_platform
 from app.platform.secrets import SecretStore, create_secret_store
 from app.runtime import Runtime
 from app.security.auth import Clock
 from app.security.origin import OriginHostMiddleware
+from app.services import providers as providers_service
 from app.services import settings as settings_service
 from app.services import system as system_service
+from app.services.llm_registry import ProviderFactory
 
 API_PREFIX = "/api/v1"
 
@@ -42,6 +57,20 @@ def _print_launch_link(runtime: Runtime) -> None:
     minutes = runtime.settings.launch_code_ttl_s // 60
     # Printed to the console only, never to the log file: the code grants a device token.
     print(f"\n  JARVIS launch link (single use, valid {minutes} min):\n  {url}\n", flush=True)
+
+
+async def _check_providers_forever(runtime: Runtime) -> None:
+    """Never assume a model is available: check at startup and then periodically."""
+    log = structlog.get_logger("jarvis.providers")
+    while True:
+        try:
+            async with runtime.sessionmaker() as session:
+                await providers_service.check_all(session, runtime.llm)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # a failing check must never stop the backend
+            log.warning("provider_check_failed", error_type=type(exc).__name__)
+        await asyncio.sleep(runtime.settings.llm_check_interval_s)
 
 
 def _mount_frontend(app: FastAPI, dist: Path) -> None:
@@ -65,6 +94,7 @@ def create_app(
     *,
     secret_store: SecretStore | None = None,
     clock: Clock | None = None,
+    provider_factory: ProviderFactory | None = None,
     print_launch_link: bool | None = None,
 ) -> FastAPI:
     resolved = settings or load_settings()
@@ -85,6 +115,7 @@ def create_app(
             secrets=secret_store
             or create_secret_store(resolved.secret_backend, platform.default_secret_backend),
             clock=clock or time.monotonic,
+            provider_factory=provider_factory or build_provider,
         )
         async with runtime.sessionmaker() as session:
             await settings_service.seed(session)
@@ -105,8 +136,16 @@ def create_app(
         )
         if show_link:
             _print_launch_link(runtime)
+        checker = (
+            asyncio.create_task(_check_providers_forever(runtime))
+            if resolved.llm_check_interval_s > 0
+            else None
+        )
         yield
+        if checker:
+            checker.cancel()
         runtime.runs.cancel_all()
+        await runtime.llm.close()
         await engine.dispose()
         log.info("shutdown")
 
@@ -139,6 +178,7 @@ def create_app(
         tasks,
         audit,
         secrets,
+        providers,
         ws,
     ):
         api.include_router(module.router)
