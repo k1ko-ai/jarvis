@@ -2,13 +2,15 @@
 
 > Work orders for Replit Agent. **Do not start any phase from this file** until the owner sends "Start Phase N" (see LAUNCH_GUIDE.md). Phase 0 is specified separately in PHASE_0_SPEC.md. Shared rules: REPLIT_MASTER_PROMPT.md. Shared stack and security baseline for Phases 1–3: the section below. Accepted decisions D-01, D-02 and open Compliance Gate CG-1: MASTER_BLUEPRINT §20.
 >
+> D-07 (2026-12-05): Phase 1 is slimmed and phone-ready, Phase 2b is merged into Phase 2, Phase 1b is deferred. Phases 3M (mobile access), 3W (web search lite) and 3L (learning from ratings) follow Phase 3; their scope and acceptance are in DEVELOPMENT_ROADMAP.md, and a detailed work order is written before each starts.
+>
 > CG-1 reminder for every phase: use synthetic data only; never load real client passports, biometric or sensitive personal data.
 
 ## SHARED BASELINE FOR PHASES 1–3
 
 **Stack additions:**
 - Phase 1: SQLAlchemy 2 (async) + aiosqlite, Alembic, argon2-cffi, python-ulid.
-- Phase 2: `openai`; Phase 2b: `anthropic`, `google-genai`; plus TanStack Query, Zustand, React Router, react-markdown + rehype-sanitize, i18next (ru default, en, uz) in the frontend.
+- Phase 2: `openai`, `anthropic`, `google-genai` (2b merged into 2, D-07); plus TanStack Query, Zustand, React Router, react-markdown + rehype-sanitize, i18next (ru default, en, uz) in the frontend.
 - Phase 3: `sqlite-vec`, numpy, cryptography.
 
 **DB:** one SQLite file, PRAGMAs `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`. ULID ids; ISO-8601 UTC times. A foreign key may reference only tables created in the same or an earlier phase (DATABASE_SCHEMA.md).
@@ -19,13 +21,16 @@
 - Data dir: `JARVIS_DATA_DIR` (git-ignored).
 
 **Security baseline (from Phase 1, extended each phase):**
-- **Session token auth.**
-  - At startup, generate a random token. Dev mode prints a one-time launch URL `…/#launch=<code>`.
-  - The frontend exchanges the code via `POST /api/v1/auth/bootstrap` and keeps the token in memory only.
-  - Every endpoint except `/health` and `/auth/bootstrap` requires `Authorization: Bearer`.
+- **Per-device auth (D-07; designed for the phone from Phase 1, pairing UI arrives in Phase 3M).**
+  - Table `devices`: id, name, `token_hash` (SHA-256 of the device token), created_at, last_seen_at, revoked_at.
+  - First device: at startup, dev mode prints a one-time launch URL `…/#launch=<code>` (single use, expires in 5 min). `POST /api/v1/auth/bootstrap` exchanges it for a device token and registers the device.
+  - The device token is stored on the device; `POST /api/v1/auth/session` exchanges it plus the PIN (once a PIN is set) for a short-lived session token kept in memory only.
+  - Every endpoint except `/health`, `/auth/bootstrap` and `/auth/session` requires `Authorization: Bearer <session token>`.
+  - Revoking a device invalidates its sessions immediately. The client IP is never treated as proof of trust.
   - WebSocket auth goes in the first message, never in the URL.
 - **PIN (argon2id).** Used for auto-lock (default 15 min), security settings, turning Emergency Stop off, restoring backups and L4 approvals.
-- **Origin/Host allow-lists** from `JARVIS_ALLOWED_ORIGINS` and `JARVIS_ALLOWED_HOSTS`. On Replit, include the dev URL. On Windows: `tauri://localhost`, `http://tauri.localhost`, `http://127.0.0.1:*`. A mismatch returns 403.
+- **Origin/Host allow-lists** from `JARVIS_ALLOWED_ORIGINS` and `JARVIS_ALLOWED_HOSTS` (config, never hardcoded). On Replit, include the dev URL. On Windows: `tauri://localhost`, `http://tauri.localhost`, `http://127.0.0.1:*`; from Phase 3M also the laptop's tailnet name `https://<name>.<tailnet>.ts.net`. A mismatch returns 403.
+- **Network binding.** The backend binds to `127.0.0.1` only, in every phase (the only exception is `JARVIS_ALLOW_NON_LOOPBACK=1` for Replit dev). Remote access exists only through `tailscale serve` (Phase 3M).
 - **Redaction.** One `redact()` from Phase 0 is reused by logging, audit and memory.
 - **Audit log.**
   - Append-only: triggers block UPDATE and DELETE.
@@ -51,11 +56,12 @@
 
 **Report format:** the 10-field format from REPLIT_MASTER_PROMPT.md, saved to `docs/phase-reports/phase-N.md`. Then STOP.
 
-## PHASE 1 — CORE APPLICATION
+## PHASE 1 — CORE APPLICATION (slimmed and phone-ready, D-07)
 **Build:**
-- **Alembic tables:** `app_user`, `settings`, `audit_log` (+ triggers), `permission_grants` (table only), `workspaces` (with `contains_client_pii`), `projects`, `tasks` (manual list: statuses `inbox, planned, in_progress, waiting, needs_approval, blocked, completed, failed, cancelled`; priority, deadline, description, project, `status_reason`, follow_up) and `task_dependencies`. Validate status transitions in the service layer per `docs/TASK_ENGINE.md` §3.
+- **Alembic tables:** `app_user`, `settings`, `devices`, `audit_log` (+ triggers), `permission_grants` (table only), `workspaces` (with `contains_client_pii`), `projects`, `tasks` (manual list: statuses `inbox, planned, in_progress, waiting, needs_approval, blocked, completed, failed, cancelled`; priority, deadline, description, project, `status_reason`, follow_up). Validate status transitions in the service layer per `docs/TASK_ENGINE.md` §3. `task_dependencies` moves to Phase 9 (D-07).
+- **Responsive UI from the start:** every Phase 1 screen works from a 360 px wide viewport (phone) up to desktop; touch targets ≥ 44 px; navigation collapses into a bottom bar or menu on narrow screens. The UI and the API are served from one origin, so the phone needs a single URL.
 - **Seed:** only the `Personal` workspace and default settings. The owner creates company workspaces in the UI.
-- **Endpoints:** health, auth (bootstrap/unlock/pin), system (status/kill/resume), settings, workspaces, projects, tasks (CRUD + views `today`, `overdue`, `waiting`, `blocked`), audit + verify, secrets (names only), and WebSocket `/ws`.
+- **Endpoints:** health, auth (bootstrap/session/unlock/pin), devices (list/rename/revoke), system (status/kill/resume), settings, workspaces, projects, tasks (CRUD + views `today`, `overdue`, `waiting`, `blocked`), audit + verify, secrets (names only), and WebSocket `/ws`.
 - **Error handling:** a single error format and UI toasts. A failing request never crashes the UI.
 - **UI theme:** dark navy/charcoal with subtle blue accents and sparing champagne-gold. Tokens:
   `--bg-0:#0A0E14; --bg-1:#0F1521; --bg-2:#161E2C; --navy:#0E1A2F; --line:#223047; --text:#E7ECF3; --muted:#8C99AD; --accent:#5B8DEF; --accent-dim:#2F5BB7; --gold:#D6BE8A; --warn:#E0A43A; --danger:#E5484D; --ok:#3FB68B`.
@@ -63,9 +69,9 @@
 - **Navigation:** Dashboard, AI Chat, Tasks, Projects, Research, Memory, Files, Agents, Activity, Settings. Phase 1 shows only **Dashboard, Tasks, Projects, Activity, Settings**.
 - **Always visible:** status indicator, current workspace and the red **Emergency Stop**.
 - **Dashboard (real data only):** greeting, system status, active projects, today's priorities, overdue items, upcoming deadlines, recent activity. The other Blueprint widgets appear in later phases.
-- **Settings:** language, timezone, PIN, Security (Emergency Stop, audit verify).
+- **Settings:** language, timezone, PIN, Security (Emergency Stop, audit verify), Devices (list, rename, revoke; "Add device" appears in Phase 3M).
 - **Auto-lock** screen.
-- **Phase 1b (Windows only — prepare, don't claim):** Tauri project files and the sidecar launch protocol (`--port 0 --launch-code`, first stdout line `{"port":…,"ready":true}`). The owner builds and tests it on the Zenbook per `docs/DEPLOYMENT_GUIDE_WINDOWS.md`.
+- **Phase 1b is deferred (D-07)** until after Phase 3L: Tauri sidecar, tray, global Emergency Stop hotkey, autostart by consent. It is not needed for chat, memory or phone access, and it must exist before Phase 4 (Windows Agent).
 
 **Acceptance:**
 1. The app launches, the backend responds and the DB initializes via migrations.
@@ -77,13 +83,15 @@
 7. Task status transitions are validated, and the Dashboard shows real today/overdue data.
 8. An e2e test clicks every visible button and each one has a working effect.
 9. Migrations go up and down.
+10. Device auth: a revoked device token gets 401 within 1 s, including on an open WebSocket; a launch code works once and expires after 5 min; a request from 127.0.0.1 without a token gets 401 (IP is not trusted).
+11. Responsive: the e2e suite also runs at a 390×844 viewport and every visible button stays reachable and working.
+12. The backend refuses to start bound to anything other than 127.0.0.1 unless `JARVIS_ALLOW_NON_LOOPBACK=1` is set explicitly (Replit dev only; logged as a warning).
 
-## PHASE 2 — AI CHAT (+ 2b)
+## PHASE 2 — AI CHAT (three providers; 2b merged in, D-07)
 **LLM gateway (`app/llm/`):**
 - Internal types: `ChatRequest`, `ChatMessage`, `ToolSpec`, `ToolCall`, `ToolResult`, `ChatChunk`, `ChatResponse`, `Usage`.
 - `LLMProvider` protocol: `chat`, `stream`, `embed`, `list_models`, `capabilities`.
-- Phase 2 adapters: `OpenAIProvider`, `OpenAICompatibleProvider` and `FakeLLMProvider` (scripted, deterministic, for tests).
-- Phase 2b adapters: `AnthropicProvider` and `GoogleProvider`.
+- Adapters, all in Phase 2: `OpenAIProvider` (GPT), `AnthropicProvider` (Claude), `GoogleProvider` (Gemini), `OpenAICompatibleProvider` and `FakeLLMProvider` (scripted, deterministic, for tests). Provider-specific formats (tool calling, streaming, errors) stay inside the adapters.
 
 **Model roles** (table `model_roles`, Blueprint §6): `main` (Main Assistant), `reasoning` (Complex Reasoning), `coding`, `research`, `fast` (Fast Tasks), `summarization`, `voice_stt`, `voice_tts`, `embedding`, `vision`.
 - **Never hardcode model IDs in code.** They live in the DB, are chosen in the UI, and the list is fetched from the provider API.
@@ -109,7 +117,8 @@
 - Cancel, language detection (reply in ru / uz-Latin / en), rolling summary when the window exceeds 40% of the context.
 - Attachments: txt, md, pdf, docx, xlsx/csv, images (via the `vision` role), wrapped as untrusted data.
 - **CG-1 enforcement:** while setting `compliance.cg1` ≠ `resolved` (default `open`), in workspaces with `contains_client_pii=1`: reject image and PDF attachments with a clear message; detect Uzbek passport numbers and 14-digit PINFL in text → warn, mask before any provider call, never write to memory. Tests use synthetic data only. These are defensive measures, not compliance approval.
-- 👍/👎; a collapsible "what I used" block (agent, model, tools).
+- 👍/👎 with an optional comment, plus "edit/correct the answer"; each is written to `feedback_events` (table moved from Phase 3 to Phase 2, D-07) together with the agent, provider, model and role used. Nothing is learned from them yet — this is the data for Phase 3L.
+- A collapsible "what I used" block (agent, model, tools).
 - Seed the 11 `agent_profiles` from `docs/MASTER_ARCHITECTURE.md` §5.1, with `available_from_phase`. Only **Personal Assistant** is active now.
 - The chat lets the user pick the agent (among available ones) and override the model for the conversation.
 - Honesty rule in system prompts: never claim an action was performed unless a tool result confirms it. Always distinguish facts, assumptions, suggestions and actions (Blueprint §2.12).
@@ -127,12 +136,12 @@
 7. A role change applies without restart.
 8. Budget at 100% → `budget_exceeded`.
 9. Emergency Stop cancels a streaming run within 1 s.
-
-**Acceptance (Phase 2b):** contract tests (respx) for all adapters covering chat, streaming, tool-call round-trip and error→fallback behavior. Plus one live test per provider key the owner has supplied; report which were run.
+10. Contract tests (respx) for the OpenAI, Anthropic and Google adapters cover chat, streaming, tool-call round-trip and error→fallback behavior. Plus one live test per provider key the owner has supplied; report which were run.
+11. A rating or correction is stored in `feedback_events` with message, provider, model and role, and survives a restart.
 
 ## PHASE 3 — MEMORY
 Follow `docs/MEMORY_ARCHITECTURE.md` exactly.
-- **Tables:** `memory_items` (with `type` and Blueprint `category`: personal, business, project, operational, knowledge), `memory_fts` (FTS5, `unicode61 remove_diacritics 2`), `memory_vec` (sqlite-vec) and `feedback_events`.
+- **Tables:** `memory_items` (with `type` and Blueprint `category`: personal, business, project, operational, knowledge), `memory_fts` (FTS5, `unicode61 remove_diacritics 2`) and `memory_vec` (sqlite-vec). `feedback_events` already exists from Phase 2.
 - **`VectorStore`** with `SqliteVecStore` and an automatic `NumpyVectorStore` fallback. Show the active store in `/health`. Re-index when the embedding model changes.
 - **Pipeline:** identify → classify → temporary vs persistent → duplicates → contradictions → confidence/usefulness → policy → persist (one transaction) → audit → owner review.
   - Secret scan drops secrets and warns the user.
