@@ -6,48 +6,28 @@ Local-first assistant for Windows, built around a Python/FastAPI backend, React/
 
 The foundation is being prepared. Until the Python, Node.js and Rust toolchains are available and checks run successfully, runtime and test status must be reported as **NOT VERIFIED**.
 
-## Requirements
+## Requirements (Windows)
 
-- Python 3.12
-- Node.js LTS and npm
-- Rust toolchain and the Windows prerequisites listed in the Tauri 2 documentation
+- Python **3.12** (python.org installer with "Add python.exe to PATH", or `winget install Python.Python.3.12`)
+- Node.js **LTS** 22.12+ (`winget install OpenJS.NodeJS.LTS`)
+- Git
+- Rust toolchain + Tauri 2 prerequisites — only for the optional desktop shell
 
-## Development
-
-Backend:
-
-```powershell
-Copy-Item config/config.example.toml config/config.toml
-cd backend
-python -m pip install -e '.[dev]'
-python -m app.main
-```
-
-Frontend:
+## Setup, run, test (PowerShell, from the repository root)
 
 ```powershell
-cd frontend
-npm install
-npm run dev
+Set-ExecutionPolicy -Scope Process Bypass   # once per terminal
+.\scripts\setup.ps1   # creates backend\.venv, installs dependencies, creates config\config.toml
+.\scripts\test.ps1    # backend pytest + frontend vitest + TypeScript check
+.\scripts\dev.ps1     # starts backend (port 8000) and frontend (port 1420), opens the browser
 ```
 
-Desktop shell (with backend running; Tauri starts the Vite dev server):
+- Backend health: `http://127.0.0.1:8000/api/v1/health`
+- UI: `http://127.0.0.1:1420` — shows "Backend online"; stop the backend window and reload → "Backend unavailable".
+- Desktop shell (optional, needs Rust): with the backend running, `cd frontend; npm run tauri -- dev`.
+- Local database and logs: `JARVIS_DATA_DIR` (default `.jarvis-data` in the repository root, git-ignored). Relative paths are resolved from the repository root.
 
-```powershell
-cd frontend
-npm run tauri -- dev
-```
-
-Run available tests:
-
-```powershell
-cd backend
-python -m pytest
-cd ..\frontend
-npm test
-```
-
-Backend health endpoint: `http://127.0.0.1:8000/api/v1/health`. Local database and logs are stored under `JARVIS_DATA_DIR` (default `.jarvis-data`, ignored by Git).
+CI (`.github/workflows/ci.yml`) runs the backend tests on Ubuntu and Windows, the frontend tests and build, and a gitleaks secret scan on every push.
 
 ## Project documents
 

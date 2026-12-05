@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -6,6 +7,28 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+
+JARVIS_ENV_VARS = (
+    "JARVIS_ENV",
+    "JARVIS_HOST",
+    "JARVIS_PORT",
+    "JARVIS_LOG_LEVEL",
+    "JARVIS_DATA_DIR",
+    "JARVIS_CONFIG_FILE",
+)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Tests must not depend on the developer's own JARVIS_* variables."""
+    for name in JARVIS_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    yield
+    # Close log files so Windows can delete the temporary folders.
+    root_logger = logging.getLogger()
+    for handler in list(root_logger.handlers):
+        root_logger.removeHandler(handler)
+        handler.close()
 
 
 @pytest.fixture

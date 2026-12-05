@@ -7,7 +7,7 @@ env = "dev"
 host = "127.0.0.1"
 port = 8000
 log_level = "INFO"
-data_dir = "../.jarvis-data"  # local development data; Windows production path is configured later
+data_dir = ".jarvis-data"     # relative to the repository root; Windows production path is configured later
 
 [logging]                  # Phase 0
 file_max_mb = 10

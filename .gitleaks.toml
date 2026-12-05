@@ -1,0 +1,10 @@
+# Secret scanning rules for CI (gitleaks). Default rules + an allowlist for the
+# synthetic, deliberately fake keys used by the redaction tests.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test secrets used to prove redaction"
+paths = [
+  '''backend/tests/.*''',
+]
