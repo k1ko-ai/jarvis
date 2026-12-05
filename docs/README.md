@@ -10,6 +10,7 @@
 - [Decision log](CHANGELOG_DECISIONS.md) — accepted decisions and open gates.
 - [Blueprint alignment review](BLUEPRINT_ALIGNMENT.md) — accepted clarifications and CG-1.
 - [Review protocol](REVIEW_PROTOCOL.md) — evidence-based phase reviews.
+- [Hosting options](HOSTING_OPTIONS.md) — laptop vs mini-PC vs VPS: cost, security, migration (D-07, D-08).
 
 ## Implementation specifications
 
