@@ -1,4 +1,4 @@
-"""ORM mappings for the Phase 1 tables. The schema itself is owned by Alembic migrations."""
+"""ORM mappings. The schema itself is owned by Alembic migrations (0001 Phase 1, 0002 Phase 2)."""
 
 from __future__ import annotations
 
@@ -90,7 +90,158 @@ class Task(Base):
     follow_up: Mapped[str | None]
     follow_up_at: Mapped[str | None]
     origin: Mapped[str] = mapped_column(default="manual")
+    conversation_id: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[str]
     started_at: Mapped[str | None]
     completed_at: Mapped[str | None]
     updated_at: Mapped[str]
+
+
+# ---------------------------------------------------------------- Phase 2
+
+
+class Provider(Base):
+    __tablename__ = "providers"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str]
+    display_name: Mapped[str]
+    base_url: Mapped[str | None]
+    secret_ref: Mapped[str]
+    enabled: Mapped[int] = mapped_column(default=1)
+    is_default: Mapped[int] = mapped_column(default=0)
+    settings_json: Mapped[str | None]
+    pricing_json: Mapped[str | None]
+    monthly_budget_usd: Mapped[float | None]
+    models_json: Mapped[str | None]
+    models_fetched_at: Mapped[str | None]
+    status: Mapped[str] = mapped_column(default="unknown")
+    status_error: Mapped[str | None]
+    status_checked_at: Mapped[str | None]
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class ModelRole(Base):
+    __tablename__ = "model_roles"
+    role: Mapped[str] = mapped_column(String, primary_key=True)
+    provider_id: Mapped[str | None]
+    model: Mapped[str | None]
+    params_json: Mapped[str | None]
+    fallback_provider_id: Mapped[str | None]
+    fallback_model: Mapped[str | None]
+    fallback_policy: Mapped[str] = mapped_column(default="ask")
+    model_status: Mapped[str] = mapped_column(default="unknown")
+    model_checked_at: Mapped[str | None]
+    updated_at: Mapped[str]
+
+
+class WorkspaceProvider(Base):
+    __tablename__ = "workspace_providers"
+    workspace_id: Mapped[str] = mapped_column(String, primary_key=True)
+    provider_id: Mapped[str] = mapped_column(String, primary_key=True)
+
+
+class AgentProfile(Base):
+    __tablename__ = "agent_profiles"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    display_name: Mapped[str]
+    instructions_md: Mapped[str]
+    instructions_version: Mapped[int] = mapped_column(default=1)
+    model_role: Mapped[str]
+    allowed_tools_json: Mapped[str]
+    max_level: Mapped[int] = mapped_column(default=1)
+    enabled: Mapped[int] = mapped_column(default=1)
+    available_from_phase: Mapped[int]
+    updated_at: Mapped[str]
+
+
+class LlmUsage(Base):
+    __tablename__ = "llm_usage"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[str]
+    provider_id: Mapped[str]
+    model: Mapped[str]
+    role: Mapped[str]
+    tokens_in: Mapped[int]
+    tokens_out: Mapped[int]
+    cost_usd: Mapped[float | None]
+    latency_ms: Mapped[int | None]
+    ok: Mapped[int]
+    error_code: Mapped[str | None]
+    fallback: Mapped[int] = mapped_column(default=0)
+    run_id: Mapped[str | None]
+    agent_id: Mapped[str | None]
+    task_id: Mapped[str | None]
+    conversation_id: Mapped[str | None]
+    workspace_id: Mapped[str | None]
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    workspace_id: Mapped[str]
+    project_id: Mapped[str | None]
+    title: Mapped[str | None]
+    agent_id: Mapped[str] = mapped_column(default="personal_assistant")
+    override_provider_id: Mapped[str | None]
+    override_model: Mapped[str | None]
+    summary: Mapped[str | None]
+    summary_upto_message_id: Mapped[str | None]
+    archived: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    conversation_id: Mapped[str]
+    client_msg_id: Mapped[str | None]
+    role: Mapped[str]
+    content: Mapped[str]
+    status: Mapped[str] = mapped_column(default="done")
+    error_code: Mapped[str | None] = mapped_column(default=None)
+    language: Mapped[str | None] = mapped_column(default=None)
+    modality: Mapped[str] = mapped_column(default="text")
+    tool_calls_json: Mapped[str | None] = mapped_column(default=None)
+    attachments_json: Mapped[str | None] = mapped_column(default=None)
+    agent_id: Mapped[str | None] = mapped_column(default=None)
+    provider_id: Mapped[str | None] = mapped_column(default=None)
+    model: Mapped[str | None] = mapped_column(default=None)
+    model_role: Mapped[str | None] = mapped_column(default=None)
+    used_json: Mapped[str | None] = mapped_column(default=None)
+    tokens_in: Mapped[int | None] = mapped_column(default=None)
+    tokens_out: Mapped[int | None] = mapped_column(default=None)
+    run_id: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[str]
+
+
+class Upload(Base):
+    __tablename__ = "uploads"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    workspace_id: Mapped[str]
+    name: Mapped[str]
+    mime: Mapped[str]
+    size: Mapped[int]
+    sha256: Mapped[str]
+    message_id: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[str]
+    expires_at: Mapped[str | None]
+
+
+class FeedbackEvent(Base):
+    __tablename__ = "feedback_events"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    workspace_id: Mapped[str]
+    kind: Mapped[str]
+    message_id: Mapped[str | None]
+    conversation_id: Mapped[str | None]
+    task_id: Mapped[str | None] = mapped_column(default=None)
+    skill_id: Mapped[str | None] = mapped_column(default=None)
+    content: Mapped[str | None]
+    agent_id: Mapped[str | None]
+    provider_id: Mapped[str | None]
+    model: Mapped[str | None]
+    model_role: Mapped[str | None]
+    processed: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[str]

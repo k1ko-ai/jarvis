@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.core.clock import new_id, now_iso
 from app.db.engine import create_engine, create_sessionmaker, upgrade_database
-from app.db.models import Project, Task, Workspace
+from app.db.models import AgentProfile, Conversation, FeedbackEvent, Project, Task, Upload, Workspace
 from app.repositories.scoped import SCOPED_REPOSITORIES, ScopedRepository
 from tests.conftest import Device, ws_headers
 
@@ -21,6 +21,33 @@ def _row(model: type[Any], workspace_id: str) -> Any:
             name=f"p-{new_id()}",
             description=None,
             status="active",
+            created_at=now,
+        )
+    if model is Conversation:
+        return Conversation(id=new_id(), workspace_id=workspace_id, created_at=now, updated_at=now)
+    if model is Upload:
+        return Upload(
+            id=new_id(),
+            workspace_id=workspace_id,
+            name="synthetic.txt",
+            mime="text/plain",
+            size=1,
+            sha256="0" * 64,
+            created_at=now,
+            expires_at=now,
+        )
+    if model is FeedbackEvent:
+        return FeedbackEvent(
+            id=new_id(),
+            workspace_id=workspace_id,
+            kind="thumbs_up",
+            message_id=None,
+            conversation_id=None,
+            content=None,
+            agent_id=None,
+            provider_id=None,
+            model=None,
+            model_role=None,
             created_at=now,
         )
     return Task(
@@ -68,6 +95,17 @@ async def test_repository_never_returns_other_workspace_rows(
                     created_at=now_iso(),
                 )
             )
+        session.add(
+            AgentProfile(
+                id="personal_assistant",
+                display_name="PA",
+                instructions_md="-",
+                model_role="main",
+                allowed_tools_json="[]",
+                available_from_phase=2,
+                updated_at=now_iso(),
+            )
+        )
         await session.flush()
         row_b = _row(repo_cls.model, b)
         session.add(row_b)

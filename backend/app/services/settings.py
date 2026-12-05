@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.profiles import seed_profiles
 from app.core.clock import new_id, now_iso
 from app.core.errors import ApiError
 from app.db.models import AppUser, Setting, Workspace
@@ -50,6 +51,7 @@ async def seed(session: AsyncSession) -> None:
     for key, value in DEFAULTS.items():
         if await session.get(Setting, key) is None:
             session.add(Setting(key=key, value_json=json.dumps(value), updated_at=now_iso()))
+    await seed_profiles(session)
     await session.commit()
 
 
