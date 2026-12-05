@@ -146,7 +146,11 @@ def create_app(
         yield
         if checker:
             checker.cancel()
-        runtime.runs.cancel_all()
+            await asyncio.gather(checker, return_exceptions=True)
+        # Runs (and their post-reply summary) must stop before the engine closes.
+        unfinished = await runtime.runs.shutdown()
+        if unfinished:
+            log.warning("shutdown_runs_unfinished", count=unfinished)
         await runtime.llm.close()
         await engine.dispose()
         log.info("shutdown")

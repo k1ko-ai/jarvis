@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -151,6 +152,7 @@ class ChatRunner:
         broker: FallbackBroker,
         store: Any,
         spec: RunSpec,
+        on_saved: Callable[[], object] | None = None,
     ) -> None:
         self.session = session
         self.registry = registry
@@ -158,6 +160,9 @@ class ChatRunner:
         self.broker = broker
         self.store = store
         self.spec = spec
+        # Called once the reply is saved, before chat.done: the conversation is free again
+        # by the time the client hears the reply finished.
+        self.on_saved = on_saved
         self.text: list[str] = []
         self.tools_used: list[dict[str, Any]] = []
         self.tool_calls: list[dict[str, Any]] = []
@@ -189,8 +194,14 @@ class ChatRunner:
         except Exception as exc:
             log.error("run_failed", run_id=self.spec.run_id, error_type=type(exc).__name__)
             status, error = "error", {"code": "internal_error", "message": "Internal error"}
-        # Persisting must survive the cancellation that may have brought us here.
-        await asyncio.shield(self._finish(status, error))
+        # Persisting must survive the cancellation that may have brought us here, and a
+        # second cancel (Emergency Stop, then shutdown) must not orphan it: wait for it anyway.
+        finish = asyncio.ensure_future(self._finish(status, error))
+        try:
+            await asyncio.shield(finish)
+        except asyncio.CancelledError:
+            await asyncio.wait([finish])
+            raise
 
     async def _finish(self, status: str, error: dict[str, str] | None) -> None:
         with contextlib.suppress(Exception):
@@ -214,6 +225,8 @@ class ChatRunner:
             if conversation is not None:
                 conversation.updated_at = now_iso()
             await self.session.commit()
+        if self.on_saved is not None:
+            self.on_saved()
         await self.emit(
             {
                 "type": "chat.done",

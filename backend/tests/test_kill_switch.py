@@ -74,3 +74,20 @@ async def test_run_registry_cancels_in_flight_runs_and_blocks_new_ones() -> None
     with pytest.raises(ApiError) as blocked:
         registry.start("run-2", asyncio.sleep(0))
     assert blocked.value.code == "kill_switch_active"
+
+
+async def test_shutdown_waits_for_cancelled_runs_to_finish() -> None:
+    registry = RunRegistry()
+    saved: list[str] = []
+
+    async def run() -> None:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.05)  # e.g. saving the partial answer
+            saved.append("partial")
+
+    registry.start("run-1", run())
+    await asyncio.sleep(0)
+    assert await registry.shutdown(grace_s=2) == 0
+    assert saved == ["partial"]

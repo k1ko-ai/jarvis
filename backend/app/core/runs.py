@@ -43,6 +43,21 @@ class RunRegistry:
             task.cancel()
         return len(tasks)
 
+    async def shutdown(self, grace_s: float = 5.0) -> int:
+        """Cancel every run and wait until each has saved its partial answer.
+
+        Must finish before the DB engine is disposed: a run still awaiting a closed
+        aiosqlite connection would never complete and the event loop would hang on exit.
+        Returns how many runs did not finish within ``grace_s``.
+        """
+        tasks = list(self._runs.values())
+        for task in tasks:
+            task.cancel()
+        if not tasks:
+            return 0
+        _done, pending = await asyncio.wait(tasks, timeout=grace_s)
+        return len(pending)
+
     @property
     def active(self) -> int:
         return len(self._runs)

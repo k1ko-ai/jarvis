@@ -178,7 +178,15 @@ async def _execute(runtime: Runtime, spec: RunSpec) -> None:
     completed = False
     try:
         async with runtime.sessionmaker() as session:
-            runner = ChatRunner(session, runtime.llm, runtime.hub, runtime.fallback, runtime.uploads, spec)
+            runner = ChatRunner(
+                session,
+                runtime.llm,
+                runtime.hub,
+                runtime.fallback,
+                runtime.uploads,
+                spec,
+                on_saved=lambda: runtime.active_conversations.pop(spec.conversation_id, None),
+            )
             await runner.run()
             completed = (await session.get(Message, spec.assistant_message_id)) is not None
     finally:
