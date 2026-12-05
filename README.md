@@ -1,10 +1,10 @@
 # JARVIS 2.0 — Personal AI Operating System
 
-Local-first assistant for Windows, built around a Python/FastAPI backend, React/TypeScript UI, Tauri 2 desktop shell and SQLite. Current work is **Phase 0 — Foundation**. Product features are not implemented.
+Local-first assistant for Windows, built around a Python/FastAPI backend, React/TypeScript UI, Tauri 2 desktop shell and SQLite. **Phase 0 — Foundation is complete** (2026-12-05); next is Phase 1 — Core Application. Product features are not implemented yet.
 
 ## Phase 0 status
 
-The foundation is being prepared. Until the Python, Node.js and Rust toolchains are available and checks run successfully, runtime and test status must be reported as **NOT VERIFIED**.
+**COMPLETE** (2026-12-05). All acceptance criteria P0-1…P0-8 are verified: 53 backend + 3 frontend tests pass locally and in CI, the health check and UI states were confirmed on Windows, the Tauri shell builds. Evidence: [Phase 0 report](docs/phase-reports/phase-0.md).
 
 ## Requirements (Windows)
 

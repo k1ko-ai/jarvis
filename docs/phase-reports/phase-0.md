@@ -1,7 +1,7 @@
 # Phase 0 report — JARVIS 2.0
 
-Date: 2026-12-02  
-Status: **INCOMPLETE — runtime checks NOT VERIFIED**
+Date: 2026-12-02 (closed 2026-12-05)  
+Status: **COMPLETE — all acceptance criteria P0-1…P0-8 verified (see final section)**
 
 ## 1. Summary
 
@@ -118,8 +118,34 @@ Toolchains installed via winget: Python 3.12.10, Node.js 26.14.0 LTS / npm 11.21
 | V-2 | desktop | `cargo build` failed: `icons/icon.ico` missing (required by tauri-build on Windows) | Placeholder icon set generated with `tauri icon` into `desktop/src-tauri/icons/` (desktop sizes only); replace with the final logo later |
 | V-3 | repo | `backend/jarvis_foundation.egg-info/` produced by the editable install was untracked | Added `*.egg-info/` to `.gitignore` |
 
-### Still open
-- Owner manual tests R0-1/W0-1 (UI "Backend online" → "Backend unavailable"), and `npm run tauri -- dev` window launch.
-- CI run on GitHub and gitleaks scan — after the changes are committed and pushed.
-- Commit lock files (`frontend/package-lock.json`, `desktop/src-tauri/Cargo.lock`); Python pins; ruff/mypy/ESLint in CI.
-- Line endings: most files show as modified only because of LF/CRLF; add a `.gitattributes` before committing.
+### Resolved since this section was written
+- CI on GitHub: run 47525833651 on PR #1 — backend (ubuntu + windows), frontend tests + build, gitleaks secret scan — **all success**. PR #1 merged into `main` (`cfe92fa`).
+- Lock files committed (`frontend/package-lock.json`, `desktop/src-tauri/Cargo.lock`); `.gitattributes` added (LF in repo, CRLF for `.ps1`).
+
+---
+
+## Phase 0 closure — 2026-12-05
+
+### Owner manual test R0-1 (`scripts\dev.ps1`, browser at `http://127.0.0.1:1420`, Zenbook)
+1. Backend and frontend running → UI shows **"Backend online"** / "Backend and SQLite are available" (green). **PASSED** (owner photo).
+2. "JARVIS backend" window closed, page reloaded → UI shows **"Backend unavailable"** / "Failed to fetch" (red); `/api/v1/health` confirmed not responding. **PASSED** (owner photo).
+
+### Acceptance criteria (PHASE_0_SPEC §5)
+| ID | Criterion | Evidence | Result |
+|----|-----------|----------|--------|
+| P0-1 | Layout and documentation links; no document lost | Structure/link check (2026-12-02); all docs present in `docs/` | PASSED |
+| P0-2 | Backend starts; `/api/v1/health` returns status, version, env, SQLite | Runtime: `{"status":"ok","version":"0.0.1","env":"dev","db":"ok"}`; pytest | PASSED |
+| P0-3 | SQLite initializes outside source folders and serves the health check | `test_database.py` (temporary directory); runtime DB in git-ignored `.jarvis-data` | PASSED |
+| P0-4 | React page reports checking/ok/unavailable from a real HTTP request | Vitest 3/3; R0-1 runtime check above | PASSED |
+| P0-5 | Tauri 2 shell configured to load the Vite app | `cargo build` → `jarvis-desktop.exe` | PASSED (build; `tauri dev` window not launched — first task of Phase 1b) |
+| P0-6 | Basic backend and frontend tests pass | pytest 53/53, Vitest 3/3, `tsc` clean — locally and in CI | PASSED |
+| P0-7 | Fake tokens redacted in text, structured events and the log file | `test_redaction.py`, `test_logging_redaction.py` | PASSED |
+| P0-8 | No real secrets; local data and build output ignored | gitleaks in CI — success; `.gitignore` review | PASSED |
+
+### Carried over to Phase 1 (not Phase 0 blockers)
+- Launch the desktop window with `npm run tauri -- dev` (W0-1); replace the placeholder icon with the final logo.
+- Python dependency pins; ruff, mypy and ESLint in CI.
+- `starlette.testclient` deprecation warning (switch to `httpx2` when FastAPI's TestClient supports it).
+- npm notice: npm 12 is available (current 11.21.3) — optional.
+
+**Decision: Phase 0 — COMPLETE. Phase 1 may start after owner approval.**

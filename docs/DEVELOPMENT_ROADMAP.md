@@ -12,7 +12,7 @@
 
 ---
 
-## PHASE 0 — FOUNDATION  ← первая цель реализации
+## PHASE 0 — FOUNDATION  ✅ ЗАВЕРШЕНА 2026-12-05 (отчёт: phase-reports/phase-0.md)
 - **Точное задание:** PHASE_0_SPEC.md (обновлённый scope, дерево репозитория и acceptance criteria).
 - **Цель:** чистый, запускаемый, тестируемый фундамент без продуктовых функций.
 - **Scope:** репозиторий, безопасный конфиг, базовое логирование, `/api/v1/health`, минимальный SQLite bootstrap, React/TypeScript health indicator, минимальная Tauri 2 оболочка, базовые pytest/Vitest тесты.
