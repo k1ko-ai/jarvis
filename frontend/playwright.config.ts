@@ -1,0 +1,34 @@
+import { defineConfig, devices } from "@playwright/test";
+
+// Each viewport gets its own backend and database, so the suites never share state.
+const python =
+  (globalThis as { process?: { env: Record<string, string | undefined>; platform: string } }).process?.env.JARVIS_PYTHON ??
+  ((globalThis as { process?: { platform: string } }).process?.platform === "win32" ? "../backend/.venv/Scripts/python.exe" : "python");
+
+const servers = [
+  { name: "desktop", port: 8765, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+  { name: "phone", port: 8766, use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+];
+
+export default defineConfig({
+  testDir: "./e2e",
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  timeout: 60_000,
+  expect: { timeout: 7_000 },
+  reporter: [["list"]],
+  use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
+  projects: servers.map((s) => ({
+    name: s.name,
+    use: { ...s.use, baseURL: `http://127.0.0.1:${s.port}` },
+    metadata: { dataDir: `e2e/.data-${s.port}` },
+  })),
+  webServer: servers.map((s) => ({
+    command: `"${python}" e2e/server.py ${s.port} e2e/.data-${s.port}`,
+    url: `http://127.0.0.1:${s.port}/api/v1/health`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+    stdout: "pipe",
+  })),
+});

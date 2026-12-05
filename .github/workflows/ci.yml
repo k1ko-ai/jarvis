@@ -49,6 +49,40 @@ jobs:
       - name: Type check and build
         run: npm run build
 
+  e2e:
+    name: End-to-end (desktop + phone viewport)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install backend
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Install frontend and browser
+        working-directory: frontend
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+      - name: Build and run Playwright
+        working-directory: frontend
+        env:
+          JARVIS_PYTHON: python
+        run: npm run test:e2e
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: frontend/test-results/
+          retention-days: 7
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest

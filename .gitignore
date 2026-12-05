@@ -32,3 +32,8 @@ desktop/src-tauri/gen/
 
 # Python packaging metadata (pip install -e)
 *.egg-info/
+
+# Playwright
+frontend/e2e/.data-*/
+frontend/test-results/
+frontend/playwright-report/

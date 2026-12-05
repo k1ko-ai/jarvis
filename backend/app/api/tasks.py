@@ -14,7 +14,7 @@ from app.repositories.scoped import ProjectRepository, TaskRepository
 from app.security.deps import DbDep, WorkspaceId
 from app.services import audit
 from app.services.settings import get_user
-from app.services.tasks import STATUSES, apply_status, check_transition, view_filter
+from app.services.tasks import MANUAL_TRANSITIONS, STATUSES, apply_status, check_transition, view_filter
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -69,6 +69,7 @@ def out(task: Task) -> dict[str, object]:
         "follow_up": task.follow_up, "follow_up_at": task.follow_up_at, "origin": task.origin,
         "created_at": task.created_at, "updated_at": task.updated_at,
         "started_at": task.started_at, "completed_at": task.completed_at,
+        "allowed_status": sorted(MANUAL_TRANSITIONS[task.status]),
     }
 
 

@@ -84,6 +84,9 @@ Push-Location (Join-Path $Root 'frontend')
 try {
     npm install
     if ($LASTEXITCODE -ne 0) { Fail 'npm install failed.' }
+    Write-Host 'Installing Playwright Chromium for the e2e tests ...'
+    npx playwright install chromium
+    if ($LASTEXITCODE -ne 0) { Fail 'Playwright browser installation failed.' }
 } finally {
     Pop-Location
 }
@@ -98,4 +101,4 @@ if (-not (Test-Path $config)) {
 Write-Host ''
 Write-Host 'Setup complete.' -ForegroundColor Green
 Write-Host 'Next:  .\scripts\test.ps1   (run tests)'
-Write-Host '       .\scripts\dev.ps1    (start backend + frontend)'
+Write-Host '       .\scripts\dev.ps1    (start backend + frontend, prints the launch link)'

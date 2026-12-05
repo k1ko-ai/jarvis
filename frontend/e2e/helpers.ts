@@ -1,0 +1,87 @@
+import { expect, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+export const PIN = "482915";
+export const NEW_PIN = "135790";
+
+export function launchCodes(info: TestInfo): string[] {
+  const dir = info.project.metadata.dataDir as string;
+  return readFileSync(`${dir}/launch-codes.txt`, "utf-8").split("\n").filter(Boolean);
+}
+
+export async function newPage(browser: Browser, info: TestInfo): Promise<Page> {
+  const { baseURL, viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = info.project.use;
+  const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent, deviceScaleFactor });
+  return context.newPage();
+}
+
+/** Accessible-ish name used both when clicking and when sweeping for unexercised controls. */
+async function nameOf(locator: Locator): Promise<string> {
+  return locator.evaluate((el) => {
+    const label = el.getAttribute("aria-label");
+    if (label) return label;
+    if (el.tagName === "SELECT") return el.closest("label")?.querySelector("span")?.textContent?.trim() ?? "select";
+    return (el.textContent ?? "").replace(/\s+/g, " ").trim() || el.getAttribute("title") || "?";
+  });
+}
+
+/**
+ * Tracks every control the suite operates. At the end, `expectAllExercised` lists the
+ * visible buttons, links and selects on each screen and fails on any the suite never used:
+ * acceptance criterion 8 ("every visible button has a working effect").
+ */
+export class Coverage {
+  readonly used = new Set<string>();
+
+  async click(locator: Locator): Promise<void> {
+    await expect(locator).toBeVisible();
+    this.used.add(await nameOf(locator));
+    await locator.click();
+  }
+
+  async select(locator: Locator, value: string | { label: string }): Promise<void> {
+    await expect(locator).toBeVisible();
+    this.used.add(await nameOf(locator));
+    await locator.selectOption(value);
+  }
+
+  async unexercised(page: Page): Promise<string[]> {
+    const controls = page.locator("main button:visible, main a[href]:visible, main select:visible, header button:visible, header select:visible, nav a:visible");
+    const names = new Set<string>();
+    for (const control of await controls.all()) names.add(await nameOf(control));
+    return [...names].filter((name) => !this.used.has(name));
+  }
+}
+
+export async function expectTargetsAtLeast44px(page: Page): Promise<void> {
+  const small = await page
+    .locator("button:visible, a.btn:visible, a.nav-link:visible, select:visible, input:visible")
+    .evaluateAll((els) =>
+      els
+        .filter((el) => (el as HTMLInputElement).type !== "checkbox" && (el as HTMLInputElement).type !== "color")
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.height < 43.5)
+        .map(({ el, r }) => `${el.tagName} "${(el.textContent ?? el.getAttribute("aria-label") ?? "").trim()}" ${Math.round(r.height)}px`),
+    );
+  expect(small, "touch targets below 44 px").toEqual([]);
+}
+
+export async function expectNoHorizontalScroll(page: Page): Promise<void> {
+  const report = await page.evaluate(() => {
+    const overflow = document.documentElement.scrollWidth - window.innerWidth;
+    const culprits = [...document.querySelectorAll("body *")]
+      .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5)
+      .slice(0, 5)
+      .map((el) => `${el.tagName}.${(el as HTMLElement).className} right=${Math.round(el.getBoundingClientRect().right)}`);
+    return { overflow, culprits };
+  });
+  expect(report.overflow, `page wider than the viewport: ${report.culprits.join("; ")}`).toBeLessThanOrEqual(0);
+}
+
+export function localDateTime(offsetDays: number, hour = 10): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  d.setHours(hour, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
