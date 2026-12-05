@@ -1,7 +1,7 @@
 {
   "name": "jarvis-frontend",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.1.0",
   "type": "module",
   "engines": {
     "node": ">=22.12.0"
@@ -10,13 +10,21 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "tauri": "tauri --config ../desktop/src-tauri/tauri.conf.json"
+    "tauri": "tauri --config ../desktop/src-tauri/tauri.conf.json",
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@tanstack/react-query": "^5.108.5",
+    "i18next": "^25.10.10",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "react-i18next": "^16.6.6",
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tauri-apps/cli": "^2.13.0",
     "@testing-library/jest-dom": "^6.9.0",
     "@testing-library/react": "^16.3.0",

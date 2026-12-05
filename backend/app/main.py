@@ -1,70 +1,144 @@
-"""FastAPI application factory and development entry point (``python -m app.main``)."""
+"""FastAPI application factory and entry point (``python -m app.main``).
+
+One origin serves both the UI (``frontend/dist`` at ``/``) and the API (``/api/v1``),
+so a phone needs a single URL (D-07).
+"""
 
 from __future__ import annotations
 
+import asyncio
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import structlog
 import uvicorn
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import APIRouter, FastAPI
+from fastapi.responses import FileResponse
 
 from app import __version__
-from app.api.health import router as health_router
-from app.config import Settings, load_settings
-from app.database import check_database, initialize_database
+from app.api import audit, auth, devices, health, projects, secrets, system, tasks, workspaces, ws
+from app.api import settings as settings_api
+from app.config import Settings, check_bind_host, load_settings
+from app.core.errors import ApiError, install_error_handlers
+from app.db.engine import check_database, create_engine, create_sessionmaker, upgrade_database
 from app.ops.logging import configure_logging
+from app.platform import get_platform
+from app.platform.secrets import SecretStore, create_secret_store
+from app.runtime import Runtime
+from app.security.auth import Clock
+from app.security.origin import OriginHostMiddleware
+from app.services import settings as settings_service
+from app.services import system as system_service
 
-# Origins of the Vite dev server and of the Tauri 2 webview (Windows uses http://tauri.localhost).
-ALLOWED_ORIGINS = [
-    "http://localhost:1420",
-    "http://127.0.0.1:1420",
-    "tauri://localhost",
-    "http://tauri.localhost",
-]
+API_PREFIX = "/api/v1"
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    resolved_settings = settings or load_settings()
-    log_file = configure_logging(resolved_settings.data_dir, resolved_settings.log_level)
+def _print_launch_link(runtime: Runtime) -> None:
+    code = runtime.launch_codes.issue()
+    url = f"{runtime.settings.effective_launch_url_base()}/#launch={code}"
+    minutes = runtime.settings.launch_code_ttl_s // 60
+    # Printed to the console only, never to the log file: the code grants a device token.
+    print(f"\n  JARVIS launch link (single use, valid {minutes} min):\n  {url}\n", flush=True)
+
+
+def _mount_frontend(app: FastAPI, dist: Path) -> None:
+    index = dist / "index.html"
+    root = dist.resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str) -> FileResponse:
+        if path.startswith("api/"):
+            raise ApiError(404, "not_found", "Not found")
+        if not index.is_file():
+            raise ApiError(404, "not_found", "Frontend is not built; run npm run build in frontend/")
+        candidate = (root / path).resolve()
+        if path and candidate.is_file() and candidate.is_relative_to(root):
+            return FileResponse(candidate)
+        return FileResponse(index, headers={"Cache-Control": "no-store"})
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    secret_store: SecretStore | None = None,
+    clock: Clock | None = None,
+    print_launch_link: bool | None = None,
+) -> FastAPI:
+    resolved = settings or load_settings()
+    log_file = configure_logging(resolved.data_dir, resolved.log_level)
     log = structlog.get_logger("jarvis")
+    platform = get_platform()
+    show_link = resolved.env != "test" if print_launch_link is None else print_launch_link
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        database_path = initialize_database(resolved_settings.data_dir)
+        database_path = resolved.database_path
+        await asyncio.to_thread(upgrade_database, database_path)
+        engine = create_engine(database_path)
+        runtime_kwargs = {"clock": clock} if clock else {}
+        runtime = Runtime(
+            settings=resolved,
+            engine=engine,
+            sessionmaker=create_sessionmaker(engine),
+            secrets=secret_store or create_secret_store(resolved.secret_backend, platform.default_secret_backend),
+            **runtime_kwargs,
+        )
+        async with runtime.sessionmaker() as session:
+            await settings_service.seed(session)
+            await system_service.load_kill_switch(runtime, session)
+            runtime.auto_lock_minutes = int(await settings_service.get_value(session, "ui.auto_lock_minutes"))
+        app.state.runtime = runtime
         app.state.database_path = database_path
         log.info(
-            "startup",
-            env=resolved_settings.env,
-            version=__version__,
-            data_dir=str(resolved_settings.data_dir),
-            log_file=str(log_file),
-            database_ok=check_database(database_path),
+            "startup", env=resolved.env, version=__version__, platform=platform.name,
+            data_dir=str(resolved.data_dir), log_file=str(log_file),
+            database_ok=check_database(database_path), secret_backend=runtime.secrets.backend,
+            kill_switch=runtime.kill_switch_active,
         )
+        if show_link:
+            _print_launch_link(runtime)
         yield
+        runtime.runs.cancel_all()
+        await engine.dispose()
         log.info("shutdown")
 
-    app = FastAPI(title="JARVIS 2.0", version=__version__, lifespan=lifespan)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
-        allow_methods=["GET"],
-        allow_headers=["Content-Type"],
+    app = FastAPI(
+        title="JARVIS 2.0", version=__version__, lifespan=lifespan,
+        docs_url=f"{API_PREFIX}/docs" if resolved.env == "dev" else None,
+        redoc_url=None, openapi_url=f"{API_PREFIX}/openapi.json" if resolved.env == "dev" else None,
     )
-    app.state.settings = resolved_settings
+    app.add_middleware(
+        OriginHostMiddleware,
+        allowed_origins=resolved.allowed_origins,
+        allowed_hosts=resolved.allowed_hosts,
+    )
+    install_error_handlers(app)
+    app.state.settings = resolved
     app.state.database_path = None
-    app.include_router(health_router, prefix="/api/v1")
+
+    api = APIRouter(prefix=API_PREFIX)
+    for module in (health, auth, devices, system, settings_api, workspaces, projects, tasks, audit, secrets, ws):
+        api.include_router(module.router)
+    app.include_router(api)
+    _mount_frontend(app, resolved.frontend_dist)
     return app
 
 
 def main() -> None:
     try:
         settings = load_settings()
+        warning = check_bind_host(settings)
     except ValueError as exc:
         raise SystemExit(f"JARVIS could not start: {exc}") from None
+    if warning:
+        print(f"WARNING: {warning}", file=sys.stderr, flush=True)
+    app = create_app(settings)
+    if warning:
+        structlog.get_logger("jarvis").warning("non_loopback_bind", host=settings.host)
     # log_config=None keeps uvicorn's own loggers flowing through our redacting handlers.
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_config=None)
+    uvicorn.run(app, host=settings.host, port=settings.port, log_config=None)
 
 
 if __name__ == "__main__":

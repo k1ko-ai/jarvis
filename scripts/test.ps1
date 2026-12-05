@@ -25,6 +25,9 @@ try {
     if ($LASTEXITCODE -ne 0) { Write-Host 'Frontend tests FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
     npx tsc --noEmit
     if ($LASTEXITCODE -ne 0) { Write-Host 'TypeScript check FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
+    Write-Host '== End-to-end tests (Playwright: desktop 1280x800 and phone 390x844) ==' -ForegroundColor Cyan
+    npm run test:e2e
+    if ($LASTEXITCODE -ne 0) { Write-Host 'E2E tests FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
 } finally {
     Pop-Location
 }

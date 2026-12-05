@@ -1,6 +1,6 @@
 # JARVIS 2.0 — API SPECIFICATION
 
-Base URL: `http://127.0.0.1:{port}/api/v1` · Формат: JSON · Auth: `Authorization: Bearer <session_token>` (кроме `/health` и `/auth/bootstrap`).
+Base URL: `http://127.0.0.1:{port}/api/v1` · Формат: JSON · Auth: `Authorization: Bearer <session_token>` (кроме `/health`, `/auth/bootstrap` и `/auth/session`).
 OpenAPI генерируется FastAPI автоматически (`/api/v1/openapi.json`, только в dev-режиме доступен `/docs`).
 
 ## 1. Общие соглашения
@@ -15,7 +15,13 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 | Метод | Путь | Описание |
 |-------|------|----------|
 | GET | `/health` | Phase 0: `{status, version, env}`; поля добавляются по фазам до `{status, version, env, db, vector_store, providers:{id:ok}, kill_switch, uptime_s}` — без auth |
-| POST | `/auth/bootstrap` | Однократно: обмен одноразового launch-кода на session token (используется Tauri/dev) |
+| POST | `/auth/bootstrap` | `{code, device_name}` → `{device_id, device_token}`. Launch-код одноразовый, живёт 5 мин (D-07) |
+| POST | `/auth/session` | `{device_token, pin?}` → `{session_token, device_id, pin_set, expires_in_s, auto_lock_minutes}`; без PIN при заданном PIN → `401 pin_required`; 5 неверных PIN → `429` на 60 с |
+| POST | `/auth/lock` | Заблокировать текущую сессию |
+| GET | `/auth/me` | `{device_id, device_name, pin_set, auto_lock_minutes}` |
+| GET | `/devices` | Список устройств (`current` — текущее) |
+| PATCH | `/devices/{id}` | `{name}` |
+| POST | `/devices/{id}/revoke` | Отзыв: сессии и WebSocket устройства закрываются сразу |
 | POST | `/auth/unlock` | `{pin}` → разблокировка после простоя |
 | POST | `/auth/pin` | Установка/смена PIN `{old_pin?, new_pin}` |
 | GET | `/system/status` | Статус ассистента (idle/thinking/executing/listening/waiting_approval), активные задачи, RAM/CPU core, батарея |
@@ -195,4 +201,4 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 | POST | `/backups/{id}/restore` `{pin}` — требует перезапуска core |
 
 ## 16. Коды ошибок
-`unauthorized, locked, forbidden, permission_denied, approval_required, kill_switch_active, not_found, validation_error, workspace_required, provider_error, provider_unavailable, budget_exceeded, not_supported_on_platform, conflict, rate_limited, internal_error`.
+`unauthorized, locked, forbidden, pin_required, invalid_pin, invalid_launch_code, invalid_transition, permission_denied, approval_required, kill_switch_active, not_found, validation_error, workspace_required, provider_error, provider_unavailable, budget_exceeded, not_supported_on_platform, conflict, rate_limited, internal_error`.

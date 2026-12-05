@@ -1,3 +1,3 @@
-"""JARVIS 2.0 foundation backend."""
+"""JARVIS 2.0 backend."""
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"

@@ -9,8 +9,8 @@
 ## SHARED BASELINE FOR PHASES 1–3
 
 **Stack additions:**
-- Phase 1: SQLAlchemy 2 (async) + aiosqlite, Alembic, argon2-cffi, python-ulid.
-- Phase 2: `openai`, `anthropic`, `google-genai` (2b merged into 2, D-07); plus TanStack Query, Zustand, React Router, react-markdown + rehype-sanitize, i18next (ru default, en, uz) in the frontend.
+- Phase 1: SQLAlchemy 2 (async) + aiosqlite, Alembic, argon2-cffi, python-ulid, keyring, tzdata; frontend React Router, TanStack Query, i18next, @fontsource fonts, Playwright (dev) — D-09.
+- Phase 2: `openai`, `anthropic`, `google-genai` (2b merged into 2, D-07); plus Zustand, react-markdown + rehype-sanitize in the frontend (React Router, TanStack Query and i18next arrived in Phase 1, D-09).
 - Phase 3: `sqlite-vec`, numpy, cryptography.
 
 **DB:** one SQLite file, PRAGMAs `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`. ULID ids; ISO-8601 UTC times. A foreign key may reference only tables created in the same or an earlier phase (DATABASE_SCHEMA.md).
