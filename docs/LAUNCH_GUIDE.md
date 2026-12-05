@@ -1,12 +1,12 @@
 # JARVIS 2.0 — LAUNCH GUIDE (для владельца)
 
-Пошаговый запуск разработки. Текущее состояние: **ничего не реализовано, Phase 0 не начата.**
+Пошаговый запуск разработки. Текущее состояние на 2026-12-02: **Phase 0 в процессе**. Минимальная основа добавлена в локальную копию, но backend/frontend/Tauri tests не запускались из-за недоступных toolchain. См. `phase-reports/phase-0.md`.
 
 ## Этап A. Подготовка (один раз, ~30 минут)
-1. Распакуйте `JARVIS_2.0_starter_repo.zip`. Внутри папка `jarvis/` с `docs/` (30 документов), `config/` (шаблоны), `README.md`, `.gitignore` и `.env.example`. Кода в пакете нет.
+1. Текущая локальная копия содержит `docs/`, `config/`, `backend/`, `frontend/`, `desktop/`, `scripts/`, корневой `README.md`, `.gitignore` и `.env.example`. Не создавайте дубликат репозитория; сначала проверьте Git status после установки Git CLI.
 2. Создайте **приватный** репозиторий `jarvis` на GitHub и загрузите туда содержимое папки — REPLIT_SETUP.md §2.
 3. Импортируйте репозиторий в Replit через replit.com/import → GitHub — REPLIT_SETUP.md §3. Не давайте Agent задач до шага A5.
-4. В Secrets добавьте только `JARVIS_ENV = dev`. API-ключи не нужны до Phase 2.
+4. Для Phase 0 API-ключи не нужны. Не добавляйте секреты в Replit, `.env.example` или конфигурационные шаблоны.
 5. Вставьте в Replit Agent текст из `docs/REPLIT_MASTER_PROMPT.md` (после линии `---`).
 
 ## Этап B. План Phase 0

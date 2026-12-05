@@ -2,7 +2,7 @@
 
 Монорепозиторий. Правило: модуль создаётся в той фазе, где он реально реализуется. Никаких пустых папок «на будущее».
 
-**Это целевая структура после всех фаз.** Точное дерево после Phase 0 — PHASE_0_SPEC.md §6. Стартовый пакет содержит только `README.md`, `.gitignore`, `.env.example`, `config/` и `docs/`.
+**Это целевая структура после всех фаз.** Точное дерево Phase 0 и её ограниченный SQLite/Tauri bootstrap описаны в `PHASE_0_SPEC.md` §6. Остальные модули создаются только в фазе, где они реализуются.
 
 ```
 jarvis/
@@ -115,7 +115,7 @@ jarvis/
 │       ├── i18n/                   # ru.json, en.json, uz.json
 │       └── test/
 │
-├── desktop/                        # Phase 1b, собирается только на Windows
+├── desktop/                        # Phase 0: minimal Tauri shell; Phase 1b: sidecar, tray, hotkeys
 │   └── src-tauri/
 │       ├── Cargo.toml, tauri.conf.json, capabilities/
 │       └── src/main.rs             # sidecar, tray, hotkeys, kill switch, notifications
