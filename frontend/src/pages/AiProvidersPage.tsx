@@ -6,7 +6,8 @@ import {
   type NewProvider, type RoleUpdate, providerApi, useGlobalBudget, useModelRoles, useProviderMutation, useProviders, useUsage,
 } from "../api/ai";
 import { api } from "../api/client";
-import type { Budget, FallbackPolicy, ModelRole, Page, Provider, ProviderKind, Workspace } from "../api/types";
+import type { FallbackPolicy, ModelRole, Page, Provider, ProviderKind, Workspace } from "../api/types";
+import { BudgetMeter } from "../components/BudgetMeter";
 import { ConfirmDialog, Modal } from "../components/Modal";
 import { useToast } from "../components/Toasts";
 import { useFormatDate } from "../lib/format";
@@ -15,21 +16,6 @@ const KINDS: ProviderKind[] = ["openai", "anthropic", "google", "openai_compatib
 const POLICIES: FallbackPolicy[] = ["ask", "auto", "never"];
 
 const parseMoney = (value: string): number | null => (value.trim() === "" ? null : Math.max(0, Number(value.replace(",", "."))));
-
-export function BudgetMeter({ budget }: { budget: Budget }) {
-  const { t } = useTranslation();
-  const percent = budget.ratio === null ? 0 : Math.min(100, Math.round(budget.ratio * 100));
-  return (
-    <div className="stack" style={{ gap: 4 }}>
-      <div className={`meter meter--${budget.state}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t(`ai.states.${budget.state}`)}>
-        <span style={{ width: `${percent}%` }} />
-      </div>
-      <span className="small muted">
-        ${budget.spent_usd.toFixed(2)} {budget.limit_usd !== null ? `/ $${budget.limit_usd.toFixed(2)}` : `(${t("ai.noLimit")})`} · {t(`ai.states.${budget.state}`)}
-      </span>
-    </div>
-  );
-}
 
 export default function AiProvidersPage() {
   const { t } = useTranslation();

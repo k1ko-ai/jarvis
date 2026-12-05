@@ -5,7 +5,7 @@ import { useHealth, useProjects, useRecentAudit, useSettings, useSystemStatus, u
 import type { Task } from "../api/types";
 import { useProvidersStatus } from "../api/ai";
 import { formatUptime, useFormatDate } from "../lib/format";
-import { BudgetMeter } from "./AiProvidersPage";
+import { BudgetMeter } from "../components/BudgetMeter";
 import { auditLabel } from "./ActivityPage";
 
 function greetingKey(timeZone: string | undefined): string {
