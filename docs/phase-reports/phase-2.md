@@ -204,7 +204,7 @@ Use synthetic data only (CG-1). The owner-facing Russian version of this list is
 ## 10. Next phase recommendation
 
 1. The owner runs R1-1…R1-13 and R2-1…R2-15 and reports the failures. The results are recorded in `phase-1.md` and here.
-2. CI must be green on PR #… (backend on Ubuntu and Windows, frontend, e2e, gitleaks). The owner merges after the manual checks.
+2. CI must be green on PR #5 (backend on Ubuntu and Windows, frontend, e2e, gitleaks). The owner merges after the manual checks.
 3. Then "Start Phase 3" (Memory).
 
 Before or with Phase 3:
