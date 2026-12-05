@@ -1,4 +1,4 @@
-"""Typed non-secret configuration for the Phase 0 backend.
+"""Typed non-secret configuration for the backend.
 
 Precedence (highest first): environment variables ``JARVIS_*`` -> ``[app]`` table of
 the TOML file -> defaults. Relative paths are resolved against the repository root,
@@ -10,16 +10,29 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, ValidationError, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # backend/app/config.py -> parents[2] is the repository root (jarvis/)
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_FILE = REPO_ROOT / "config" / "config.toml"
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+StrList = Annotated[list[str], NoDecode]
+
+LOOPBACK_HOST = "127.0.0.1"
+
+# Defaults cover the local browser, the Vite dev server and the Tauri 2 webview.
+# The phone's tailnet origin is added through config in Phase 3M, never hardcoded.
+DEFAULT_ALLOWED_ORIGINS = [
+    "http://127.0.0.1:*",
+    "http://localhost:*",
+    "tauri://localhost",
+    "http://tauri.localhost",
+]
+DEFAULT_ALLOWED_HOSTS = ["127.0.0.1:*", "localhost:*"]
 
 
 def resolve_repo_path(path: Path) -> Path:
@@ -36,16 +49,61 @@ class Settings(BaseSettings):
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: LogLevel = "INFO"
     data_dir: Path = Path(".jarvis-data")
+    frontend_dist: Path = Path("frontend/dist")
+
+    # Network and auth (D-07). Lists accept JSON or comma-separated values in env vars.
+    allow_non_loopback: bool = False
+    allowed_origins: StrList = Field(default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS))
+    allowed_hosts: StrList = Field(default_factory=lambda: list(DEFAULT_ALLOWED_HOSTS))
+    launch_url_base: str | None = None  # where the launch link points; default http://127.0.0.1:<port>
+    launch_code_ttl_s: int = Field(default=300, ge=10, le=3600)
+    session_ttl_hours: int = Field(default=12, ge=1, le=168)
+    secret_backend: Literal["auto", "keyring", "env", "memory"] = "auto"
+
+    @field_validator("allowed_origins", "allowed_hosts", mode="before")
+    @classmethod
+    def _split_list(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            if text.startswith("["):
+                import json
+
+                return json.loads(text)
+            return [item.strip() for item in text.split(",") if item.strip()]
+        return value
 
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
 
-    @field_validator("data_dir", mode="after")
+    @field_validator("data_dir", "frontend_dist", mode="after")
     @classmethod
-    def _absolute_data_dir(cls, value: Path) -> Path:
+    def _absolute_paths(cls, value: Path) -> Path:
         return resolve_repo_path(value)
+
+    @property
+    def database_path(self) -> Path:
+        return self.data_dir / "jarvis.db"
+
+    def effective_launch_url_base(self) -> str:
+        return (self.launch_url_base or f"http://{LOOPBACK_HOST}:{self.port}").rstrip("/")
+
+
+def check_bind_host(settings: Settings) -> str | None:
+    """Return a warning if binding is allowed off loopback, raise if it is not allowed.
+
+    The backend binds to 127.0.0.1 only (D-07); remote access goes through
+    ``tailscale serve``. ``JARVIS_ALLOW_NON_LOOPBACK=1`` exists for Replit dev only.
+    """
+    if settings.host == LOOPBACK_HOST:
+        return None
+    if not settings.allow_non_loopback:
+        raise ValueError(
+            f"refusing to bind to {settings.host!r}: JARVIS binds to {LOOPBACK_HOST} only. "
+            "Set JARVIS_ALLOW_NON_LOOPBACK=1 only for Replit development."
+        )
+    return f"binding to non-loopback host {settings.host!r} because JARVIS_ALLOW_NON_LOOPBACK=1"
 
     @classmethod
     def settings_customise_sources(
@@ -80,6 +138,11 @@ def load_settings() -> Settings:
         if not isinstance(app_section, dict):
             raise ValueError(f"Invalid JARVIS config file {config_path}: [app] must be a table")
         values.update(app_section)
+
+    # Environment variables override the file. Drop overridden keys explicitly rather than
+    # relying on source ordering, which changed between pydantic-settings releases.
+    env_keys = {key.upper() for key in os.environ}
+    values = {key: value for key, value in values.items() if f"JARVIS_{key.upper()}" not in env_keys}
 
     try:
         return Settings(**values)  # type: ignore[arg-type]
