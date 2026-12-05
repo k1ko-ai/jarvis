@@ -74,7 +74,7 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 | POST | `/messages/{id}/retry` | Повторить ответ после ошибки (новый run) |
 | POST | `/runs/{run_id}/cancel` | Остановить генерацию; частичный ответ сохраняется со `status=cancelled` |
 | POST | `/messages/{id}/feedback` | `{kind: thumbs_up|thumbs_down|correction, comment?, corrected_text?}` → запись в `feedback_events` со снимком агента, провайдера, модели и роли |
-| POST | `/uploads` | multipart (scoped) → `{upload_id, name, size, mime}`; txt, md, pdf, docx, xlsx, csv, png, jpg, webp; ≤ 20 МБ; временное хранилище, 24 ч. CG-1: в PII-workspace изображения и PDF → `422 cg1_blocked` |
+| POST | `/uploads` | raw body + header `X-File-Name` (percent-encoded name) (scoped; D-12) → `{upload_id, name, size, mime}`; txt, md, pdf, docx, xlsx, csv, png, jpg, webp; ≤ 20 МБ; временное хранилище, 24 ч. CG-1: в PII-workspace изображения и PDF → `422 cg1_blocked` |
 | GET | `/agents` | Профили: доступные в текущей фазе — `available: true` |
 
 ## 6. WebSocket `/ws`

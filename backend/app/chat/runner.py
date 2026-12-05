@@ -1,0 +1,453 @@
+"""One chat run: resolve the model, stream the answer, run tools, apply fallback policy,
+account usage, persist the result and publish WS events (MVP_PHASE_SPECS Phase 2).
+
+Rules enforced here:
+* No silent switching: fallback only on timeout, connection error, 429 or 5xx, and only
+  before any text was streamed in that round. ``never`` → error + Retry; ``ask`` → owner
+  consent; ``auto`` → switch with a visible label. A switch that raises cost more than 3×
+  always asks; a PII workspace may only use its allowed providers.
+* Emergency Stop and Cancel stop the stream immediately; the partial answer is kept with
+  status ``cancelled``.
+* The honesty rule lives in the agent instructions; tool results are the only proof
+  of an action.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.chat import context as ctx_builder
+from app.chat.fallback import FallbackBroker
+from app.chat.tools import ToolContext, run_tool, tools_for
+from app.core.clock import now_iso
+from app.core.errors import ApiError
+from app.db.models import AgentProfile, Conversation, Message, ModelRole, Provider, Upload, Workspace
+from app.llm.errors import LLMError
+from app.llm.types import ChatMessage, ChatRequest, ToolCall, ToolResult, Usage
+from app.services import providers as provider_svc
+from app.services import usage as usage_svc
+from app.services.llm_registry import LLMRegistry
+from app.services.settings import get_user
+from app.ws.hub import Hub
+
+log = structlog.get_logger("jarvis.chat")
+
+MAX_TOOL_ROUNDS = 5
+COST_ASK_RATIO = 3.0
+DEFAULT_MAX_TOKENS = 2048
+
+
+@dataclass
+class Target:
+    provider: Provider
+    model: str
+    role: str  # model role whose configuration applies (fallback, params)
+    params: dict[str, Any] = field(default_factory=dict)
+    fallback_from: dict[str, str] | None = None  # set when this target is a fallback
+    fallback_mode: str | None = None
+    # Plain copies: a rollback expires ORM objects, and _finish must not lazy-load after it.
+    provider_id: str = field(init=False)
+    provider_name: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.provider_id = self.provider.id
+        self.provider_name = self.provider.display_name
+
+
+@dataclass
+class RunSpec:
+    run_id: str
+    conversation_id: str
+    workspace_id: str
+    user_message_id: str
+    assistant_message_id: str
+    language: str
+    has_images: bool
+
+
+class RunFailed(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+async def _role(session: AsyncSession, name: str) -> ModelRole:
+    role = await session.get(ModelRole, name)
+    if role is None:
+        raise RunFailed("provider_not_configured", f"Model role {name!r} does not exist")
+    return role
+
+
+async def resolve_target(
+    session: AsyncSession,
+    registry: LLMRegistry,
+    conversation: Conversation,
+    agent: AgentProfile,
+    images: bool,
+) -> Target:
+    """Conversation override → agent's role (``vision`` when the turn has images)."""
+    role_name = "vision" if images else agent.model_role
+    role = await _role(session, role_name)
+    params = json.loads(role.params_json) if role.params_json else {}
+    provider_id, model = role.provider_id, role.model
+    if conversation.override_provider_id and conversation.override_model and not images:
+        provider_id, model = conversation.override_provider_id, conversation.override_model
+    if not provider_id or not model:
+        raise RunFailed(
+            "provider_not_configured",
+            f"No model is assigned to the role '{role_name}'. Assign one in Settings → AI Providers.",
+        )
+    provider = await session.get(Provider, provider_id)
+    if provider is None or not provider.enabled:
+        raise RunFailed("provider_not_configured", f"Provider '{provider_id}' is missing or disabled.")
+    if not registry.has_key(provider):
+        raise RunFailed("provider_not_configured", f"Provider '{provider.display_name}' has no API key.")
+    return Target(provider=provider, model=model, role=role_name, params=params)
+
+
+async def check_workspace_allows(session: AsyncSession, workspace: Workspace, provider: Provider) -> None:
+    if not workspace.contains_client_pii:
+        return
+    if provider.id not in await provider_svc.allowed_provider_ids(session, workspace.id):
+        raise RunFailed(
+            "provider_not_allowed",
+            f"Provider '{provider.display_name}' is not allowed for this workspace with client data. "
+            "Allow it in Settings → Workspaces.",
+        )
+
+
+def _price_level(provider: Provider, model: str) -> float | None:
+    price = usage_svc.model_price(provider, model)
+    return None if price is None else (price["in"] + price["out"]) / 2
+
+
+def cost_ratio(primary: Target, provider: Provider, model: str) -> float | None:
+    """How much more the fallback costs; None when a price is unknown."""
+    base = _price_level(primary.provider, primary.model)
+    other = _price_level(provider, model)
+    if base is None or other is None:
+        return None
+    if base == 0:
+        return float("inf") if other > 0 else 1.0
+    return other / base
+
+
+class ChatRunner:
+    def __init__(
+        self,
+        session: AsyncSession,
+        registry: LLMRegistry,
+        hub: Hub,
+        broker: FallbackBroker,
+        store: Any,
+        spec: RunSpec,
+    ) -> None:
+        self.session = session
+        self.registry = registry
+        self.hub = hub
+        self.broker = broker
+        self.store = store
+        self.spec = spec
+        self.text: list[str] = []
+        self.tools_used: list[dict[str, Any]] = []
+        self.tool_calls: list[dict[str, Any]] = []
+        self.usage = Usage()
+        self.target: Target | None = None
+        self._round_text: list[str] = []
+        self._agent_id: str | None = None
+
+    async def emit(self, event: dict[str, Any]) -> None:
+        await self.hub.broadcast(
+            {**event, "run_id": self.spec.run_id, "conversation_id": self.spec.conversation_id}
+        )
+
+    # ------------------------------------------------------------ entry point
+
+    async def run(self) -> None:
+        await self.emit({"type": "assistant.status", "status": "thinking"})
+        status, error = "done", None
+        try:
+            await self._run()
+        except asyncio.CancelledError:
+            status = "cancelled"
+        except RunFailed as exc:
+            status, error = "error", {"code": exc.code, "message": exc.message}
+        except ApiError as exc:
+            status, error = "error", {"code": exc.code, "message": exc.message}
+        except LLMError as exc:
+            status, error = "error", {"code": exc.api_code, "message": exc.message}
+        except Exception as exc:
+            log.error("run_failed", run_id=self.spec.run_id, error_type=type(exc).__name__)
+            status, error = "error", {"code": "internal_error", "message": "Internal error"}
+        # Persisting must survive the cancellation that may have brought us here.
+        await asyncio.shield(self._finish(status, error))
+
+    async def _finish(self, status: str, error: dict[str, str] | None) -> None:
+        with contextlib.suppress(Exception):
+            await self.session.rollback()
+        message = await self.session.get(Message, self.spec.assistant_message_id)
+        if message is not None:
+            message.content = "".join(self.text)
+            message.status = status
+            message.error_code = error["code"] if error else None
+            message.tokens_in = self.usage.tokens_in
+            message.tokens_out = self.usage.tokens_out
+            message.tool_calls_json = (
+                json.dumps(self.tool_calls, ensure_ascii=False) if self.tool_calls else None
+            )
+            if self.target is not None:
+                message.provider_id = self.target.provider_id
+                message.model = self.target.model
+                message.model_role = self.target.role
+                message.used_json = json.dumps(self._used(), ensure_ascii=False)
+            conversation = await self.session.get(Conversation, self.spec.conversation_id)
+            if conversation is not None:
+                conversation.updated_at = now_iso()
+            await self.session.commit()
+        await self.emit(
+            {
+                "type": "chat.done",
+                "message_id": self.spec.assistant_message_id,
+                "status": status,
+                "usage": {"in": self.usage.tokens_in, "out": self.usage.tokens_out},
+                **({"error": error} if error else {}),
+            }
+        )
+        await self.emit({"type": "assistant.status", "status": "idle"})
+
+    def _used(self) -> dict[str, Any]:
+        assert self.target is not None
+        used: dict[str, Any] = {
+            "agent": self._agent_id,
+            "provider": self.target.provider_id,
+            "provider_name": self.target.provider_name,
+            "model": self.target.model,
+            "role": self.target.role,
+            "tools": self.tools_used,
+        }
+        if self.target.fallback_from:
+            used["fallback"] = {"from": self.target.fallback_from, "mode": self.target.fallback_mode}
+        return used
+
+    # ------------------------------------------------------------ main loop
+
+    async def _run(self) -> None:
+        session = self.session
+        conversation = await session.get(Conversation, self.spec.conversation_id)
+        workspace = await session.get(Workspace, self.spec.workspace_id)
+        user_message = await session.get(Message, self.spec.user_message_id)
+        if conversation is None or workspace is None or user_message is None:
+            raise RunFailed("not_found", "Conversation not found")
+        agent = await session.get(AgentProfile, conversation.agent_id)
+        if agent is None:
+            raise RunFailed("not_found", "Agent profile not found")
+        self._agent_id = agent.id
+        owner = await get_user(session)
+
+        target = await resolve_target(session, self.registry, conversation, agent, self.spec.has_images)
+        await check_workspace_allows(session, workspace, target.provider)
+        await self._check_budget(target)
+        self.target = target
+
+        uploads = []
+        if user_message.attachments_json:
+            ids = [a["upload_id"] for a in json.loads(user_message.attachments_json)]
+            uploads = list((await session.scalars(select(Upload).where(Upload.id.in_(ids)))).all())
+        enforce = bool(json.loads(user_message.used_json or "{}").get("cg1_enforced"))
+        blocks, images, _ = ctx_builder.load_attachments(self.store, uploads, enforce)
+
+        window = int(ctx_builder.context_tokens(target.params) * ctx_builder.HISTORY_SHARE)
+        past, truncated, _total = await ctx_builder.history(session, conversation, user_message.id, window)
+        turn_text = user_message.content + ("\n\n" + "\n\n".join(blocks) if blocks else "")
+        messages: list[ChatMessage] = [*past, ChatMessage.user(turn_text, tuple(images))]
+        system = ctx_builder.system_prompt(
+            agent, workspace, owner.timezone, self.spec.language, conversation.summary, truncated
+        )
+        tools = tools_for(json.loads(agent.allowed_tools_json), agent.max_level)
+        tool_ctx = ToolContext(session, workspace.id, conversation.id, owner.timezone, user_message.content)
+
+        for _round in range(MAX_TOOL_ROUNDS + 1):
+            request = ChatRequest(
+                model=self.target.model,
+                messages=tuple(messages),
+                system=system,
+                tools=tuple(t.spec for t in tools) if _round < MAX_TOOL_ROUNDS else (),
+                max_tokens=int(self.target.params.get("max_tokens", DEFAULT_MAX_TOKENS)),
+                temperature=self.target.params.get("temperature"),
+            )
+            round_text, calls = await self._call_with_fallback(request, workspace)
+            if not calls:
+                return
+            messages.append(ChatMessage.assistant(round_text, tuple(calls)))
+            for call in calls:
+                await self.emit({"type": "chat.tool", "tool": call.name, "status": "running", "summary": ""})
+                result, is_error = await run_tool(tool_ctx, call.name, call.arguments, tools)
+                await session.commit()  # tool side effects (e.g. a task) are durable before we go on
+                self.tools_used.append({"name": call.name, "ok": not is_error})
+                self.tool_calls.append(
+                    {"id": call.id, "name": call.name, "arguments": call.arguments, "ok": not is_error}
+                )
+                await self.emit(
+                    {
+                        "type": "chat.tool",
+                        "tool": call.name,
+                        "status": "error" if is_error else "done",
+                        "summary": "",
+                    }
+                )
+                messages.append(ChatMessage.tool(ToolResult(call.id, call.name, result, is_error)))
+
+    async def _check_budget(self, target: Target) -> None:
+        warnings = await usage_svc.ensure_within_budget(self.session, target.provider)
+        for budget in warnings:
+            await self.emit(
+                {
+                    "type": "notification",
+                    "level": "warn",
+                    "code": "budget_warning",
+                    "text": f"AI budget {budget.scope}: {round((budget.ratio or 0) * 100)}% used this month",
+                }
+            )
+
+    async def _call_with_fallback(
+        self, request: ChatRequest, workspace: Workspace
+    ) -> tuple[str, list[ToolCall]]:
+        assert self.target is not None
+        try:
+            return await self._stream_once(request)
+        except LLMError as exc:
+            if self._round_text or not exc.fallback_eligible:
+                raise
+            alternative = await self._fallback_target(exc, workspace)
+            if alternative is None:
+                raise
+            self.target = alternative
+            await self._check_budget(alternative)
+            return await self._stream_once(
+                ChatRequest(
+                    model=alternative.model,
+                    messages=request.messages,
+                    system=request.system,
+                    tools=request.tools,
+                    max_tokens=request.max_tokens,
+                    temperature=request.temperature,
+                )
+            )
+
+    async def _stream_once(self, request: ChatRequest) -> tuple[str, list[ToolCall]]:
+        assert self.target is not None
+        target = self.target
+        self._round_text = []
+        adapter = self.registry.get(target.provider)
+        # Each SQLite transaction holds the write lock (BEGIN IMMEDIATE): none stays open while streaming.
+        await self.session.commit()
+        started = time.perf_counter()
+        calls: list[ToolCall] = []
+        usage = Usage()
+        ok = False
+        error_code: str | None = "cancelled"
+        try:
+            async for chunk in adapter.stream(request):
+                if chunk.kind == "text" and chunk.text:
+                    self._round_text.append(chunk.text)
+                    self.text.append(chunk.text)
+                    await self.emit({"type": "chat.delta", "text": chunk.text})
+                elif chunk.kind == "tool_call" and chunk.tool_call is not None:
+                    calls.append(chunk.tool_call)
+                elif chunk.kind == "done":
+                    usage = chunk.usage or usage
+                    if chunk.finish_reason == "refused" and not self._round_text:
+                        refusal = "The model declined to answer this request."
+                        self.text.append(refusal)
+                        await self.emit({"type": "chat.delta", "text": refusal})
+            ok, error_code = True, None
+        except LLMError as exc:
+            error_code = exc.api_code
+            raise
+        finally:
+            self.usage.tokens_in += usage.tokens_in
+            self.usage.tokens_out += usage.tokens_out
+            await usage_svc.record(
+                self.session,
+                target.provider,
+                model=target.model,
+                role=target.role,
+                tokens_in=usage.tokens_in,
+                tokens_out=usage.tokens_out,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                ok=ok,
+                error_code=error_code,
+                fallback=target.fallback_from is not None,
+                run_id=self.spec.run_id,
+                agent_id=self._agent_id,
+                conversation_id=self.spec.conversation_id,
+                workspace_id=self.spec.workspace_id,
+            )
+            with contextlib.suppress(Exception):
+                await self.session.commit()
+        return "".join(self._round_text), calls
+
+    async def _fallback_target(self, error: LLMError, workspace: Workspace) -> Target | None:
+        assert self.target is not None
+        primary = self.target
+        role = await _role(self.session, primary.role)
+        if role.fallback_policy == "never" or not role.fallback_provider_id or not role.fallback_model:
+            return None
+        provider = await self.session.get(Provider, role.fallback_provider_id)
+        if provider is None or not provider.enabled or not self.registry.has_key(provider):
+            return None
+        try:
+            await check_workspace_allows(self.session, workspace, provider)
+        except RunFailed:
+            return None  # hard override: never fall back to a provider the PII workspace does not allow
+        ratio = cost_ratio(primary, provider, role.fallback_model)
+        must_ask = role.fallback_policy == "ask" or (ratio is not None and ratio > COST_ASK_RATIO)
+        if role.fallback_policy == "ask" and self.broker.has_session_consent(self.spec.conversation_id):
+            must_ask = ratio is not None and ratio > COST_ASK_RATIO
+        mode = "auto"
+        if must_ask:
+            await self.session.commit()  # release the DB lock while the owner decides
+            decision = await self.broker.ask(
+                self.spec.run_id,
+                self.spec.conversation_id,
+                {
+                    "conversation_id": self.spec.conversation_id,
+                    "from": {"provider_id": primary.provider_id, "model": primary.model},
+                    "to": {"provider_id": provider.id, "model": role.fallback_model},
+                    "reason": error.kind,
+                    "error": error.api_code,
+                    "cost_ratio": None if ratio is None else round(ratio, 2),
+                },
+            )
+            if decision == "no":
+                raise RunFailed("fallback_declined", f"{error.message}. Switching provider was declined.")
+            mode = f"consent_{decision}"
+        await self.emit(
+            {
+                "type": "chat.fallback_used",
+                "to": {"provider_id": provider.id, "model": role.fallback_model},
+                "mode": mode,
+            }
+        )
+        return Target(
+            provider=provider,
+            model=role.fallback_model,
+            role=primary.role,
+            params=primary.params,
+            fallback_from={
+                "provider_id": primary.provider_id,
+                "model": primary.model,
+                "error": error.api_code,
+            },
+            fallback_mode=mode,
+        )

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Integer, String
+from typing import Any
+
+from sqlalchemy import Integer, String, literal_column, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -214,6 +216,16 @@ class Message(Base):
     tokens_out: Mapped[int | None] = mapped_column(default=None)
     run_id: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[str]
+
+
+# Insertion order of messages (ULIDs are not ordered within one millisecond).
+MESSAGE_ROWID: Any = literal_column("messages.rowid")
+
+
+def message_rowid_of(message_id: str) -> Any:
+    return (
+        select(literal_column("rowid")).select_from(Message).where(Message.id == message_id).scalar_subquery()
+    )
 
 
 class Upload(Base):

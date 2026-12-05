@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.chat.attachments import UploadStore
+from app.chat.fallback import FallbackBroker
 from app.config import Settings
 from app.core.runs import RunRegistry
 from app.llm.factory import build_provider
@@ -28,15 +30,21 @@ class Runtime:
     sessions: SessionStore = field(init=False)
     pin_throttle: PinThrottle = field(init=False)
     llm: LLMRegistry = field(init=False)
+    fallback: FallbackBroker = field(init=False)
+    uploads: UploadStore = field(init=False)
     hub: Hub = field(default_factory=Hub)
     runs: RunRegistry = field(default_factory=RunRegistry)
     kill_switch_active: bool = False
     kill_switch_since: str | None = None
     auto_lock_minutes: int = 15
     started: float = field(default_factory=time.monotonic)
+    # conversation id → run id of its in-flight reply (one reply at a time per conversation)
+    active_conversations: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.launch_codes = LaunchCodes(self.settings.launch_code_ttl_s, self.clock)
         self.sessions = SessionStore(self.settings.session_ttl_hours * 3600, self.clock)
         self.pin_throttle = PinThrottle(clock=self.clock)
         self.llm = LLMRegistry(self.secrets, self.provider_factory)
+        self.fallback = FallbackBroker(self.hub)
+        self.uploads = UploadStore(self.settings.data_dir)

@@ -1,6 +1,6 @@
 """Registry of in-flight runs, so Emergency Stop can cancel them all at once.
 
-Phase 1 has no runs yet; Phase 2 chat streaming registers its tasks here.
+Phase 2 chat runs register here; a single run can be cancelled by id.
 """
 
 from __future__ import annotations
@@ -25,6 +25,17 @@ class RunRegistry:
         self._runs[run_id] = task
         task.add_done_callback(lambda _t: self._runs.pop(run_id, None))
         return task
+
+    def cancel(self, run_id: str) -> bool:
+        task = self._runs.get(run_id)
+        if task is None or task.done():
+            return False
+        task.cancel()
+        return True
+
+    def is_running(self, run_id: str) -> bool:
+        task = self._runs.get(run_id)
+        return task is not None and not task.done()
 
     def cancel_all(self) -> int:
         tasks = list(self._runs.values())

@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import new_id, now_iso, parse_iso
-from app.db.models import Message, Task
+from app.db.models import MESSAGE_ROWID, Message, Task, message_rowid_of
 from app.llm.types import ToolSpec
 from app.services import audit
 
@@ -88,8 +88,8 @@ async def _context_expand(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
     )
     before = args.get("before_message_id")
     if isinstance(before, str) and before:
-        query = query.where(Message.id < before)
-    rows = (await ctx.session.scalars(query.order_by(Message.id.desc()).limit(limit))).all()
+        query = query.where(MESSAGE_ROWID < message_rowid_of(before))
+    rows = (await ctx.session.scalars(query.order_by(MESSAGE_ROWID.desc()).limit(limit))).all()
     return {
         "messages": [
             {"id": m.id, "role": m.role, "created_at": m.created_at, "content": m.content[:4000]}

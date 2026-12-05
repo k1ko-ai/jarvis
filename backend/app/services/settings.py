@@ -18,6 +18,8 @@ LANGUAGES = ("ru", "en", "uz")
 DEFAULTS: dict[str, Any] = {
     "ui.auto_lock_minutes": 15,
     "system.kill_switch": {"active": False, "since": None},
+    # CG-1 stays open until the owner records a resolution after legal review (MASTER_BLUEPRINT §20).
+    "compliance.cg1": "open",
 }
 
 

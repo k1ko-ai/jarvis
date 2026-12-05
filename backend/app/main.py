@@ -22,6 +22,7 @@ from app import __version__
 from app.api import (
     audit,
     auth,
+    chat,
     devices,
     health,
     projects,
@@ -66,6 +67,7 @@ async def _check_providers_forever(runtime: Runtime) -> None:
         try:
             async with runtime.sessionmaker() as session:
                 await providers_service.check_all(session, runtime.llm)
+            await chat.purge_expired_uploads(runtime)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # a failing check must never stop the backend
@@ -179,6 +181,7 @@ def create_app(
         audit,
         secrets,
         providers,
+        chat,
         ws,
     ):
         api.include_router(module.router)
