@@ -6,6 +6,8 @@ import { useSettings } from "./api/hooks";
 import { AppShell } from "./components/AppShell";
 import { setLanguage } from "./i18n";
 import ActivityPage from "./pages/ActivityPage";
+import AiProvidersPage from "./pages/AiProvidersPage";
+import ChatPage from "./pages/ChatPage";
 import DashboardPage from "./pages/DashboardPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -25,10 +27,12 @@ function SignedInApp() {
       <Routes>
         <Route element={<AppShell />}>
           <Route index element={<DashboardPage />} />
+          <Route path="chat" element={<ChatPage />} />
           <Route path="tasks" element={<TasksPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="settings/ai" element={<AiProvidersPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

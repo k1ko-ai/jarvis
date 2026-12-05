@@ -6,9 +6,10 @@ import { EmergencyStopButton, KillSwitchBanner } from "./EmergencyStop";
 import ErrorBoundary from "./ErrorBoundary";
 import { StatusIndicator } from "./StatusIndicator";
 
-/** Phase 1 shows only these sections; the rest of the Blueprint navigation arrives with its phase. */
+/** Phase 1–2 sections; the rest of the Blueprint navigation arrives with its phase. */
 export const NAV_ITEMS = [
   { to: "/", key: "dashboard", icon: "◧" },
+  { to: "/chat", key: "chat", icon: "✦" },
   { to: "/tasks", key: "tasks", icon: "☑" },
   { to: "/projects", key: "projects", icon: "▤" },
   { to: "/activity", key: "activity", icon: "≋" },

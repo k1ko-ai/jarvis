@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { getSessionToken } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { type LiveEvent, publishLive } from "./liveBus";
 
 const WS_UNAUTHORIZED = 4401;
 
@@ -30,7 +31,7 @@ export function useLiveEvents(): void {
         pingTimer = window.setInterval(() => socket?.send(JSON.stringify({ type: "ping" })), 25_000);
       };
       socket.onmessage = (message) => {
-        let event: { type?: string };
+        let event: LiveEvent;
         try {
           event = JSON.parse(String(message.data));
         } catch {
@@ -40,6 +41,8 @@ export function useLiveEvents(): void {
           void queryClient.invalidateQueries({ queryKey: ["system"] });
           void queryClient.invalidateQueries({ queryKey: ["health"] });
         }
+        if (event.type === "chat.done") void queryClient.invalidateQueries({ queryKey: ["providers-status"] });
+        if (typeof event.type === "string") publishLive(event);
       };
       socket.onclose = (close) => {
         window.clearInterval(pingTimer);

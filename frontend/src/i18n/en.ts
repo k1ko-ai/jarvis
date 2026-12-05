@@ -1,6 +1,6 @@
 const en = {
   app: { name: "JARVIS", loading: "Loading…", retry: "Retry", cancel: "Cancel", save: "Save", saved: "Saved", delete: "Delete", edit: "Edit", create: "Create", close: "Close", confirm: "Confirm", all: "All", none: "—", loadMore: "Load more", error: "Something went wrong", backendDown: "Backend is unreachable" },
-  nav: { dashboard: "Dashboard", tasks: "Tasks", projects: "Projects", activity: "Activity", settings: "Settings", menu: "Menu" },
+  nav: { chat: "AI Chat", dashboard: "Dashboard", tasks: "Tasks", projects: "Projects", activity: "Activity", settings: "Settings", menu: "Menu" },
   status: { ok: "Online", degraded: "Degraded", offline: "Offline", stopped: "Stopped" },
   stop: { button: "Emergency Stop", active: "Emergency Stop is active", resume: "Resume", resumeTitle: "Resume JARVIS", resumeHint: "Enter your PIN to turn Emergency Stop off.", done: "Emergency Stop activated", resumed: "JARVIS resumed" },
   auth: {
@@ -32,7 +32,29 @@ const en = {
     devices: "Devices", thisDevice: "this device", rename: "Rename", revoke: "Revoke", revokeConfirm: "Revoke this device? It loses access immediately.", revokeSelf: "This is the device you are using now. You will be signed out.", revoked: "Revoked", lastSeen: "Last seen", addDeviceLater: "Adding a phone arrives in Phase 3M.",
     workspaces: "Workspaces",
   },
-  errors: { unauthorized: "Session ended, sign in again", locked: "Locked", forbidden: "Not allowed", not_found: "Not found", validation_error: "Check the entered values", conflict: "Conflict", invalid_transition: "This status change is not allowed", invalid_pin: "Wrong PIN", pin_required: "PIN required", rate_limited: "Too many attempts, wait a minute", kill_switch_active: "Emergency Stop is active", workspace_required: "Choose a workspace", invalid_launch_code: "Launch link is invalid, used or expired", internal_error: "Internal error", network: "Network error: backend unreachable" },
+  chat: {
+    title: "AI Chat", new: "New chat", untitled: "New conversation", empty: "No conversations yet", pick: "Start a new chat or pick one on the left.",
+    placeholder: "Message JARVIS…", send: "Send", stop: "Stop", attach: "Attach file", removeFile: "Remove file", retry: "Retry", rename: "Rename", deleteConfirm: "Delete this conversation and its files?",
+    thinking: "JARVIS is thinking…", cancelled: "Stopped", failed: "Reply failed", used: "What I used", tools: "Tools", fallbackLabel: "Answered by a backup model after an error of {{from}}",
+    thumbsUp: "Good answer", thumbsDown: "Bad answer", correct: "Correct the answer", correctionTitle: "Correct the answer", correctionText: "Correct answer", comment: "Comment (optional)", thanks: "Thanks, feedback saved",
+    masked: "Passport/PINFL numbers were masked before sending (CG-1)", budgetWarning: "AI budget: {{text}}", noModel: "No model is set up yet.", setupModel: "Set up AI providers",
+    fallbackTitle: "Switch to the backup model?", fallbackText: "{{from}} failed ({{reason}}). Send this request to {{to}}?", fallbackCost: "The backup model costs about {{ratio}}× more.",
+    fallbackOnce: "Yes, this time", fallbackSession: "Yes, for this chat", fallbackNo: "No",
+    shortcuts: "Enter — send, Shift+Enter — new line", conversations: "Conversations", back: "Back to conversations",
+  },
+  ai: {
+    piiTitle: "Client-data workspaces (CG-1)", piiText: "Only the checked providers receive requests from these workspaces, also as a backup model.", 
+    title: "AI Providers", intro: "API keys are stored in the Windows Credential Manager and never shown again. Set a spending limit in the provider's console too.",
+    providers: "Providers", add: "Add provider", id: "ID (latin letters, digits, -)", kind: "Type", name: "Name", baseUrl: "Base URL (only for OpenAI-compatible)", apiKey: "API key", keySet: "key saved", keyMissing: "no key",
+    replaceKey: "Replace key", deleteKey: "Delete key", test: "Test connection", testOk: "Connection OK: {{count}} models, {{ms}} ms", enabled: "Enabled", makeDefault: "Default", deleteConfirm: "Delete provider {{name}}? Its key is removed too.",
+    models: "Models", noModels: "Test the connection to load models", pricing: "Prices, $ per 1M tokens (in / out)", budget: "Monthly budget, $", budgetGlobal: "Total monthly AI budget, $", noLimit: "no limit", spent: "Spent this month",
+    roles: "Model roles", role: "Role", model: "Model", fallback: "Backup model", policy: "If the model fails", unassigned: "not assigned", saveRoles: "Save roles",
+    policies: { never: "Show the error", ask: "Ask me first", auto: "Switch and mark it" },
+    roleNames: { main: "Main chat", fast: "Fast", reasoning: "Reasoning", coding: "Coding", vision: "Images", embedding: "Embeddings", summarization: "Summaries", research: "Research", business: "Business", transcription: "Transcription" },
+    states: { ok: "OK", warning: "80%+ used", exceeded: "Limit reached", unlimited: "No limit" },
+    status: { ok: "Working", error: "Error", unknown: "Not checked" }, widget: "AI providers", unknownPrice: "price unknown — budget not enforced",
+  },
+  errors: { provider_not_configured: "No AI model is set up for this. Open Settings → AI Providers", provider_not_allowed: "This provider is not allowed for a workspace with client data", provider_auth: "The provider rejected the API key", provider_timeout: "The provider did not answer in time", provider_unavailable: "The provider is unavailable", provider_refused: "The model declined this request", provider_error: "The provider returned an error", model_unavailable: "This model is not available", budget_exceeded: "Monthly AI budget is used up", fallback_declined: "Switching to the backup model was declined", cg1_blocked: "Images and PDF are not accepted in a workspace with client data (CG-1)", unsupported_attachment: "This file type or size is not supported", run_not_found: "This reply is no longer running", unauthorized: "Session ended, sign in again", locked: "Locked", forbidden: "Not allowed", not_found: "Not found", validation_error: "Check the entered values", conflict: "Conflict", invalid_transition: "This status change is not allowed", invalid_pin: "Wrong PIN", pin_required: "PIN required", rate_limited: "Too many attempts, wait a minute", kill_switch_active: "Emergency Stop is active", workspace_required: "Choose a workspace", invalid_launch_code: "Launch link is invalid, used or expired", internal_error: "Internal error", network: "Network error: backend unreachable" },
 };
 export default en;
 export type Dict = typeof en;

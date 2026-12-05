@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useDevices, useSettings } from "../api/hooks";
 import type { Device, Page, Settings, Workspace } from "../api/types";
@@ -28,6 +29,13 @@ export default function SettingsPage() {
   return (
     <div className="page">
       <h1 className="page__title">{t("settings.title")}</h1>
+      <section className="panel">
+        <div className="page__head">
+          <h2>{t("ai.title")}</h2>
+          <Link className="btn btn--small" to="/settings/ai">{t("ai.title")} →</Link>
+        </div>
+        <p className="small muted">{t("ai.intro")}</p>
+      </section>
       <GeneralSection />
       <PinSection />
       <SecuritySection />

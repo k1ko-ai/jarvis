@@ -2,7 +2,7 @@ import type { Dict } from "./en";
 
 const ru: Dict = {
   app: { name: "JARVIS", loading: "Загрузка…", retry: "Повторить", cancel: "Отмена", save: "Сохранить", saved: "Сохранено", delete: "Удалить", edit: "Изменить", create: "Создать", close: "Закрыть", confirm: "Подтвердить", all: "Все", none: "—", loadMore: "Показать ещё", error: "Что-то пошло не так", backendDown: "Backend недоступен" },
-  nav: { dashboard: "Главная", tasks: "Задачи", projects: "Проекты", activity: "Журнал", settings: "Настройки", menu: "Меню" },
+  nav: { chat: "AI-чат", dashboard: "Главная", tasks: "Задачи", projects: "Проекты", activity: "Журнал", settings: "Настройки", menu: "Меню" },
   status: { ok: "В сети", degraded: "Есть проблемы", offline: "Нет связи", stopped: "Остановлен" },
   stop: { button: "Экстренная остановка", active: "Экстренная остановка включена", resume: "Возобновить", resumeTitle: "Возобновить JARVIS", resumeHint: "Введите PIN, чтобы выключить экстренную остановку.", done: "Экстренная остановка включена", resumed: "JARVIS возобновлён" },
   auth: {
@@ -34,6 +34,28 @@ const ru: Dict = {
     devices: "Устройства", thisDevice: "это устройство", rename: "Переименовать", revoke: "Отозвать", revokeConfirm: "Отозвать устройство? Оно сразу потеряет доступ.", revokeSelf: "Это устройство, которым вы пользуетесь сейчас. Вы выйдете из системы.", revoked: "Отозвано", lastSeen: "Последний вход", addDeviceLater: "Добавление телефона появится в Phase 3M.",
     workspaces: "Пространства",
   },
-  errors: { unauthorized: "Сессия завершена, войдите снова", locked: "Заблокировано", forbidden: "Запрещено", not_found: "Не найдено", validation_error: "Проверьте введённые значения", conflict: "Конфликт", invalid_transition: "Такая смена статуса недопустима", invalid_pin: "Неверный PIN", pin_required: "Нужен PIN", rate_limited: "Слишком много попыток, подождите минуту", kill_switch_active: "Включена экстренная остановка", workspace_required: "Выберите пространство", invalid_launch_code: "Ссылка запуска недействительна, использована или устарела", internal_error: "Внутренняя ошибка", network: "Ошибка сети: backend недоступен" },
+  chat: {
+    title: "AI-чат", new: "Новый чат", untitled: "Новый разговор", empty: "Разговоров пока нет", pick: "Начните новый чат или выберите разговор слева.",
+    placeholder: "Сообщение для JARVIS…", send: "Отправить", stop: "Остановить", attach: "Прикрепить файл", removeFile: "Убрать файл", retry: "Повторить", rename: "Переименовать", deleteConfirm: "Удалить разговор и его файлы?",
+    thinking: "JARVIS думает…", cancelled: "Остановлено", failed: "Ответ не получен", used: "Что я использовал", tools: "Инструменты", fallbackLabel: "Ответила резервная модель после ошибки {{from}}",
+    thumbsUp: "Хороший ответ", thumbsDown: "Плохой ответ", correct: "Исправить ответ", correctionTitle: "Исправить ответ", correctionText: "Правильный ответ", comment: "Комментарий (необязательно)", thanks: "Спасибо, оценка сохранена",
+    masked: "Номера паспорта/ПИНФЛ скрыты перед отправкой (CG-1)", budgetWarning: "Бюджет AI: {{text}}", noModel: "Модель ещё не настроена.", setupModel: "Настроить AI-провайдеров",
+    fallbackTitle: "Переключиться на резервную модель?", fallbackText: "{{from}}: ошибка ({{reason}}). Отправить этот запрос в {{to}}?", fallbackCost: "Резервная модель дороже примерно в {{ratio}} раз.",
+    fallbackOnce: "Да, в этот раз", fallbackSession: "Да, для этого чата", fallbackNo: "Нет",
+    shortcuts: "Enter — отправить, Shift+Enter — новая строка", conversations: "Разговоры", back: "К разговорам",
+  },
+  ai: {
+    piiTitle: "Пространства с данными клиентов (CG-1)", piiText: "Запросы из этих пространств получают только отмеченные провайдеры, в том числе как резервные.", 
+    title: "AI-провайдеры", intro: "Ключи API хранятся в Диспетчере учётных данных Windows и больше не показываются. Лимит расходов поставьте и в консоли провайдера.",
+    providers: "Провайдеры", add: "Добавить провайдера", id: "ID (латиница, цифры, -)", kind: "Тип", name: "Название", baseUrl: "Базовый URL (только для OpenAI-совместимых)", apiKey: "Ключ API", keySet: "ключ сохранён", keyMissing: "нет ключа",
+    replaceKey: "Заменить ключ", deleteKey: "Удалить ключ", test: "Проверить связь", testOk: "Связь есть: моделей — {{count}}, {{ms}} мс", enabled: "Включён", makeDefault: "По умолчанию", deleteConfirm: "Удалить провайдера {{name}}? Его ключ тоже будет удалён.",
+    models: "Модели", noModels: "Проверьте связь, чтобы загрузить список моделей", pricing: "Цены, $ за 1 млн токенов (вход / выход)", budget: "Бюджет на месяц, $", budgetGlobal: "Общий бюджет AI на месяц, $", noLimit: "без лимита", spent: "Потрачено в этом месяце",
+    roles: "Роли моделей", role: "Роль", model: "Модель", fallback: "Резервная модель", policy: "Если модель не отвечает", unassigned: "не назначена", saveRoles: "Сохранить роли",
+    policies: { never: "Показать ошибку", ask: "Спросить меня", auto: "Переключить и отметить" },
+    roleNames: { main: "Основной чат", fast: "Быстрая", reasoning: "Рассуждения", coding: "Код", vision: "Изображения", embedding: "Эмбеддинги", summarization: "Сводки", research: "Исследования", business: "Бизнес", transcription: "Расшифровка речи" },
+    states: { ok: "Норма", warning: "Израсходовано 80%+", exceeded: "Лимит исчерпан", unlimited: "Без лимита" },
+    status: { ok: "Работает", error: "Ошибка", unknown: "Не проверен" }, widget: "AI-провайдеры", unknownPrice: "цена не указана — бюджет не контролируется",
+  },
+  errors: { provider_not_configured: "Для этого не настроена AI-модель. Откройте Настройки → AI-провайдеры", provider_not_allowed: "Этот провайдер не разрешён для пространства с данными клиентов", provider_auth: "Провайдер отклонил ключ API", provider_timeout: "Провайдер не ответил вовремя", provider_unavailable: "Провайдер недоступен", provider_refused: "Модель отказалась отвечать на этот запрос", provider_error: "Провайдер вернул ошибку", model_unavailable: "Эта модель недоступна", budget_exceeded: "Месячный бюджет AI исчерпан", fallback_declined: "Переключение на резервную модель отклонено", cg1_blocked: "Изображения и PDF не принимаются в пространстве с данными клиентов (CG-1)", unsupported_attachment: "Такой тип или размер файла не поддерживается", run_not_found: "Этот ответ уже не выполняется", unauthorized: "Сессия завершена, войдите снова", locked: "Заблокировано", forbidden: "Запрещено", not_found: "Не найдено", validation_error: "Проверьте введённые значения", conflict: "Конфликт", invalid_transition: "Такая смена статуса недопустима", invalid_pin: "Неверный PIN", pin_required: "Нужен PIN", rate_limited: "Слишком много попыток, подождите минуту", kill_switch_active: "Включена экстренная остановка", workspace_required: "Выберите пространство", invalid_launch_code: "Ссылка запуска недействительна, использована или устарела", internal_error: "Внутренняя ошибка", network: "Ошибка сети: backend недоступен" },
 };
 export default ru;
