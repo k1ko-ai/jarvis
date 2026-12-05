@@ -1,0 +1,12 @@
+[package]
+name = "jarvis-desktop"
+version = "0.0.1"
+description = "JARVIS 2.0 minimal Tauri shell"
+authors = ["JARVIS 2.0"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

@@ -1,29 +1,44 @@
 # JARVIS 2.0 — Personal AI Operating System
 
-Owner: Mukhiddin · Target: ASUS Zenbook, Windows 11 · Development: Replit → GitHub → Windows
+Local-first assistant for Windows, built around a Python/FastAPI backend, React/TypeScript UI, Tauri 2 desktop shell and SQLite. Current work is **Phase 0 — Foundation**. Product features are not implemented.
 
-## Current status
-**Phase 0 (Foundation): NOT STARTED.** This repository currently contains only the architecture package and configuration templates. No application code exists yet, and nothing has been implemented or tested.
+## Phase 0 status
 
-| Phase | Status |
-|-------|--------|
-| 0 Foundation | Not started — first implementation target |
-| 1–12 | Not started |
+The foundation is being prepared. Until the Python, Node.js and Rust toolchains are available and checks run successfully, runtime and test status must be reported as **NOT VERIFIED**.
 
-## Documents
-Start here:
-1. [`docs/MASTER_BLUEPRINT.md`](docs/MASTER_BLUEPRINT.md) — owner's master document (highest authority), including the accepted decisions in §20.
-2. [`docs/PHASE_0_SPEC.md`](docs/PHASE_0_SPEC.md) — the exact Phase 0 work order.
-3. [`docs/REPLIT_MASTER_PROMPT.md`](docs/REPLIT_MASTER_PROMPT.md) — rules for the implementing agent.
-4. [`docs/LAUNCH_GUIDE.md`](docs/LAUNCH_GUIDE.md) — the owner's step-by-step launch procedure.
-5. [`docs/README.md`](docs/README.md) — index of all architecture documents.
+## Requirements (Windows)
 
-## Accepted decisions and gates
-- **D-01** — a shared Execution Core is built in Phase 4, and every agent uses it.
-- **D-02** — L3 is an autonomy mode. L4 actions always pause and require the owner's explicit approval.
-- **CG-1 (OPEN)** — no real client passports, biometric or sensitive personal data may be processed. Use synthetic data only.
+- Python **3.12** (python.org installer with "Add python.exe to PATH", or `winget install Python.Python.3.12`)
+- Node.js **LTS** 22.12+ (`winget install OpenJS.NodeJS.LTS`)
+- Git
+- Rust toolchain + Tauri 2 prerequisites — only for the optional desktop shell
 
-See [`docs/CHANGELOG_DECISIONS.md`](docs/CHANGELOG_DECISIONS.md).
+## Setup, run, test (PowerShell, from the repository root)
 
-## Setup / run / test
-To be written in Phase 0 (PHASE_0_SPEC item 0.13).
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass   # once per terminal
+.\scripts\setup.ps1   # creates backend\.venv, installs dependencies, creates config\config.toml
+.\scripts\test.ps1    # backend pytest + frontend vitest + TypeScript check
+.\scripts\dev.ps1     # starts backend (port 8000) and frontend (port 1420), opens the browser
+```
+
+- Backend health: `http://127.0.0.1:8000/api/v1/health`
+- UI: `http://127.0.0.1:1420` — shows "Backend online"; stop the backend window and reload → "Backend unavailable".
+- Desktop shell (optional, needs Rust): with the backend running, `cd frontend; npm run tauri -- dev`.
+- Local database and logs: `JARVIS_DATA_DIR` (default `.jarvis-data` in the repository root, git-ignored). Relative paths are resolved from the repository root.
+
+CI (`.github/workflows/ci.yml`) runs the backend tests on Ubuntu and Windows, the frontend tests and build, and a gitleaks secret scan on every push.
+
+## Project documents
+
+- [Document index](docs/README.md)
+- [Master Blueprint](docs/MASTER_BLUEPRINT.md)
+- [Master Architecture](docs/MASTER_ARCHITECTURE.md)
+- [Phase 0 specification](docs/PHASE_0_SPEC.md)
+- [Project structure](docs/PROJECT_STRUCTURE.md)
+- [Development roadmap](docs/DEVELOPMENT_ROADMAP.md)
+- [Decision log](docs/CHANGELOG_DECISIONS.md)
+
+## Security and data
+
+Do not add credentials to the repository. CG-1 is open: do not process real client passports, biometrics or sensitive client personal data. Use synthetic data only.

@@ -1,0 +1,28 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, "Segoe UI", sans-serif;
+  background: #0d1422;
+  color: #e8edf5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --surface: #151f30;
+  --blue: #7198d3;
+  --gold: #c6aa72;
+  --muted: #9aa8bb;
+  --success: #75c99b;
+  --danger: #e28585;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+.shell { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.status-card { width: min(100%, 520px); padding: 36px; border: 1px solid #29364b; border-radius: 20px; background: var(--surface); box-shadow: 0 20px 80px #050a1280; }
+.eyebrow { margin: 0 0 12px; color: var(--gold); font-size: 11px; letter-spacing: .16em; }
+h1 { margin: 0; color: #f4f6fa; font-size: clamp(30px, 8vw, 48px); letter-spacing: .04em; }
+.description { margin: 8px 0 28px; color: var(--muted); }
+.health { display: grid; grid-template-columns: 10px 1fr; gap: 4px 12px; align-items: center; }
+.health__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.health--ok .health__dot { background: var(--success); }
+.health--unavailable .health__dot { background: var(--danger); }
+.health__label { font-weight: 600; }
+.health__detail { grid-column: 2; color: var(--muted); font-size: 13px; }

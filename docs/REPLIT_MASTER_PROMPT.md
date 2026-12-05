@@ -11,7 +11,7 @@ An independent reviewer (Claude) audits every plan and every phase. Approval is 
 
 ## AUTHORIZATION
 - **Authorized now: Phase 0 (Foundation) only.**
-- Nothing else is authorized. Do not create code, files or dependencies that belong to Phase 1 or later (database, auth, AI, chat, memory, tasks, navigation, Tauri, Windows automation, voice, etc.).
+- Nothing else is authorized. Follow the updated `docs/PHASE_0_SPEC.md` exactly: a minimal SQLite bootstrap and minimal Tauri 2 shell are now included by owner decision D-05. Do not add ORM/migrations, auth, AI, chat, memory, tasks, navigation, Tauri sidecar/tray/hotkeys, Windows automation or voice.
 - Later phases start only when the owner sends a message beginning with `Start Phase N`.
 - Never work on two phases at once.
 
@@ -71,13 +71,13 @@ If documents conflict, follow the higher-ranked one and report the conflict in y
 - Never ask the owner to paste secrets into chat. Phase 0 needs none.
 - Work on branch `phase-0-foundation`. Make small Conventional Commits.
 
-## STACK (fixed; Phase 0 uses only the parts listed in PHASE_0_SPEC §5)
-- **Backend:** Python 3.12, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, structlog. Packaging with `uv` (fallback: pip with pinned requirements files).
-- **Frontend:** TypeScript (strict), React, Vite, Tailwind.
+## STACK (fixed; Phase 0 uses only the parts listed in PHASE_0_SPEC §2)
+- **Backend:** Python 3.12, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, structlog, standard-library SQLite. Packaging with `uv` (fallback: pip with pinned requirements files).
+- **Frontend:** TypeScript (strict), React, Vite, Tauri 2 shell.
 - **Tests:** pytest and Vitest.
 - **Quality:** ruff, mypy, ESLint, Prettier, tsc.
 - **Secret scanning:** detect-secrets via pre-commit and CI.
-- **Later phases (for awareness):** SQLite (WAL) + Alembic + sqlite-vec, official LLM SDKs behind our own gateway, Tauri 2 shell built on Windows.
+- **Later phases (for awareness):** SQLite migrations/ORM + sqlite-vec, official LLM SDKs behind our own gateway, Tauri sidecar/tray/hotkeys built on Windows.
 
 ## PHASE 0 PROCEDURE
 1. Read the documents. Then post a **Phase 0 plan of at most 25 lines** covering:

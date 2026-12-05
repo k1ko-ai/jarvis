@@ -1,0 +1,8 @@
+# Store text as LF in the repository and keep LF in the working copy on every OS.
+* text=auto eol=lf
+# PowerShell scripts: CRLF in the working copy for Windows PowerShell 5.1.
+*.ps1 text eol=crlf
+# Binary assets
+*.png binary
+*.ico binary
+*.icns binary

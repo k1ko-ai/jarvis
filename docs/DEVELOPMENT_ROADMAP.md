@@ -13,10 +13,11 @@
 ---
 
 ## PHASE 0 — FOUNDATION  ← первая цель реализации
-- **Точное задание:** PHASE_0_SPEC.md (scope, out-of-scope, дерево репозитория, зависимости, критерии P0-1…P0-10).
+- **Точное задание:** PHASE_0_SPEC.md (обновлённый scope, дерево репозитория и acceptance criteria).
 - **Цель:** чистый, запускаемый, тестируемый фундамент без продуктовых функций.
-- **Scope:** репозиторий, конфиг, structlog с redaction, `/api/v1/health`, frontend с реальным индикатором health, скрипты, pytest/vitest, ruff/mypy/eslint/tsc, detect-secrets (pre-commit + CI), CI (ubuntu + windows-тесты backend), README.
-- **Вне scope:** БД, auth, AI, навигация и экраны, Tauri, Windows-автоматизация.
+- **Scope:** репозиторий, безопасный конфиг, базовое логирование, `/api/v1/health`, минимальный SQLite bootstrap, React/TypeScript health indicator, минимальная Tauri 2 оболочка, базовые pytest/Vitest тесты.
+- **Вне scope:** auth, AI/LLM, миграции/ORM, продуктовая навигация и экраны, Tauri sidecar/tray/hotkeys, Windows-автоматизация, voice.
+- **Изменение scope:** владелец 2026-12-02 явно добавил SQLite bootstrap и минимальную Tauri оболочку в Phase 0; см. D-05 в CHANGELOG_DECISIONS.md.
 - **Acceptance (Blueprint):** проект устанавливается; dev-окружение работает; архитектура задокументирована; секретов в репозитории нет; базовые тесты проходят. Детализация и требуемые доказательства — PHASE_0_SPEC §7.
 - **Risks:** `uv` недоступен → pip + pinned requirements; pre-commit в Replit-шелле → доказать блокировку тестовым коммитом.
 - **Effort:** 0.5–1 нед.
