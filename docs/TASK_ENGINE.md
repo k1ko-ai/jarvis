@@ -86,6 +86,22 @@ Inbox → Planned → In Progress → Completed
 
 Статусы шагов: `pending, running, waiting_approval, done, failed, skipped, interrupted, unverified`.
 
+## 3b. Ручные задачи (Phase 1, D-09)
+До Execution Core (Phase 4) все задачи ручные (`origin=manual`, `assigned_agent=owner`). Переходы проверяются в `backend/app/services/tasks.py` (`MANUAL_TRANSITIONS`), API возвращает допустимые следующие статусы в поле `allowed_status`.
+
+| Из | Владелец может перевести в |
+|----|----------------------------|
+| inbox | planned (нужен срок), in_progress, waiting, blocked, completed, cancelled |
+| planned | in_progress, waiting, blocked, completed, cancelled |
+| in_progress | planned, waiting, blocked, completed, cancelled |
+| waiting | in_progress, planned, cancelled |
+| blocked | planned, in_progress, cancelled |
+| needs_approval | cancelled |
+| failed | planned, cancelled |
+| completed, cancelled | — (терминальные) |
+
+`needs_approval` и `failed` выставляет только JARVIS (Execution Core). Каждая смена статуса пишется в аудит (`task.status`).
+
 ## 3a. Вопросы владельца (Phase 9)
 | Вопрос | Запрос |
 |--------|--------|

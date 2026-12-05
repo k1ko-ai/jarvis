@@ -24,6 +24,16 @@ CREATE TABLE settings (
   updated_at TEXT NOT NULL
 );
 
+-- [P1] D-07: per-device auth. Only the SHA-256 of the device token is stored.
+CREATE TABLE devices (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT,
+  revoked_at TEXT
+);
+
 CREATE TABLE audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,
