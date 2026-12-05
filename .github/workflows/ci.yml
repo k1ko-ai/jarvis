@@ -28,6 +28,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
+      - name: Ruff (lint and format)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
+      - name: Mypy
+        if: matrix.os == 'ubuntu-latest'
+        run: python -m mypy
       - name: Pytest
         run: python -m pytest -v
 
@@ -44,6 +52,8 @@ jobs:
           node-version: "22"
       - name: Install
         run: npm install
+      - name: ESLint
+        run: npm run lint
       - name: Vitest
         run: npm test
       - name: Type check and build

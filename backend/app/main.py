@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -77,13 +78,13 @@ def create_app(
         database_path = resolved.database_path
         await asyncio.to_thread(upgrade_database, database_path)
         engine = create_engine(database_path)
-        runtime_kwargs = {"clock": clock} if clock else {}
         runtime = Runtime(
             settings=resolved,
             engine=engine,
             sessionmaker=create_sessionmaker(engine),
-            secrets=secret_store or create_secret_store(resolved.secret_backend, platform.default_secret_backend),
-            **runtime_kwargs,
+            secrets=secret_store
+            or create_secret_store(resolved.secret_backend, platform.default_secret_backend),
+            clock=clock or time.monotonic,
         )
         async with runtime.sessionmaker() as session:
             await settings_service.seed(session)
@@ -92,9 +93,14 @@ def create_app(
         app.state.runtime = runtime
         app.state.database_path = database_path
         log.info(
-            "startup", env=resolved.env, version=__version__, platform=platform.name,
-            data_dir=str(resolved.data_dir), log_file=str(log_file),
-            database_ok=check_database(database_path), secret_backend=runtime.secrets.backend,
+            "startup",
+            env=resolved.env,
+            version=__version__,
+            platform=platform.name,
+            data_dir=str(resolved.data_dir),
+            log_file=str(log_file),
+            database_ok=check_database(database_path),
+            secret_backend=runtime.secrets.backend,
             kill_switch=runtime.kill_switch_active,
         )
         if show_link:
@@ -105,9 +111,12 @@ def create_app(
         log.info("shutdown")
 
     app = FastAPI(
-        title="JARVIS 2.0", version=__version__, lifespan=lifespan,
+        title="JARVIS 2.0",
+        version=__version__,
+        lifespan=lifespan,
         docs_url=f"{API_PREFIX}/docs" if resolved.env == "dev" else None,
-        redoc_url=None, openapi_url=f"{API_PREFIX}/openapi.json" if resolved.env == "dev" else None,
+        redoc_url=None,
+        openapi_url=f"{API_PREFIX}/openapi.json" if resolved.env == "dev" else None,
     )
     app.add_middleware(
         OriginHostMiddleware,
@@ -119,7 +128,19 @@ def create_app(
     app.state.database_path = None
 
     api = APIRouter(prefix=API_PREFIX)
-    for module in (health, auth, devices, system, settings_api, workspaces, projects, tasks, audit, secrets, ws):
+    for module in (
+        health,
+        auth,
+        devices,
+        system,
+        settings_api,
+        workspaces,
+        projects,
+        tasks,
+        audit,
+        secrets,
+        ws,
+    ):
         api.include_router(module.router)
     app.include_router(api)
     _mount_frontend(app, resolved.frontend_dist)

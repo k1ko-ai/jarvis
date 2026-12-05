@@ -109,7 +109,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    setState({ kind: "connecting" });
     void exchangeLaunchCode().then(async (result) => {
       if (cancelled) return;
       if (result === "invalid" && !platform.readDeviceToken()) {
@@ -128,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const onHash = () => {
       if (/launch=/.test(window.location.hash)) {
         launchExchange = null;
+        setState({ kind: "connecting" });
         setAttempt((n) => n + 1);
       }
     };
@@ -159,7 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Client-side idle timer; the server enforces the same limit independently.
-  const lastActivity = useRef(Date.now());
+  const lastActivity = useRef(0); // set when the session becomes ready
   useEffect(() => {
     if (state.kind !== "ready") return;
     lastActivity.current = Date.now();

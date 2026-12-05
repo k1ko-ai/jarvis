@@ -27,7 +27,9 @@ async def get_settings(_ctx: Auth, db: DbDep) -> dict[str, object]:
 
 
 @router.put("")
-async def update_settings(body: SettingsUpdate, ctx: Auth, runtime: RuntimeDep, db: DbDep) -> dict[str, object]:
+async def update_settings(
+    body: SettingsUpdate, ctx: Auth, runtime: RuntimeDep, db: DbDep
+) -> dict[str, object]:
     user = await get_user(db)
     changes = body.model_dump(exclude_none=True)
     if "timezone" in changes:

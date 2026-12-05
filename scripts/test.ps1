@@ -9,9 +9,15 @@ if (-not (Test-Path $venvPython)) {
     exit 1
 }
 
-Write-Host '== Backend tests (pytest) ==' -ForegroundColor Cyan
+Write-Host '== Backend lint (ruff, mypy) and tests (pytest) ==' -ForegroundColor Cyan
 Push-Location (Join-Path $Root 'backend')
 try {
+    & $venvPython -m ruff check .
+    if ($LASTEXITCODE -ne 0) { Write-Host 'Ruff lint FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
+    & $venvPython -m ruff format --check .
+    if ($LASTEXITCODE -ne 0) { Write-Host 'Ruff format FAILED (run: python -m ruff format .)' -ForegroundColor Red; exit $LASTEXITCODE }
+    & $venvPython -m mypy
+    if ($LASTEXITCODE -ne 0) { Write-Host 'Mypy FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
     & $venvPython -m pytest
     if ($LASTEXITCODE -ne 0) { Write-Host 'Backend tests FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
 } finally {
@@ -21,6 +27,8 @@ try {
 Write-Host '== Frontend tests (vitest) and type check ==' -ForegroundColor Cyan
 Push-Location (Join-Path $Root 'frontend')
 try {
+    npm run lint
+    if ($LASTEXITCODE -ne 0) { Write-Host 'ESLint FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
     npm test
     if ($LASTEXITCODE -ne 0) { Write-Host 'Frontend tests FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
     npx tsc --noEmit

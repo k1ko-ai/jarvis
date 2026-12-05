@@ -30,7 +30,7 @@ export function useLiveEvents(): void {
         pingTimer = window.setInterval(() => socket?.send(JSON.stringify({ type: "ping" })), 25_000);
       };
       socket.onmessage = (message) => {
-        let event: { type?: string } = {};
+        let event: { type?: string };
         try {
           event = JSON.parse(String(message.data));
         } catch {

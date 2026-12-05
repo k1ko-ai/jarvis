@@ -17,8 +17,15 @@ from app.core.errors import ApiError
 from app.db.models import Task
 
 STATUSES = (
-    "inbox", "planned", "in_progress", "waiting", "needs_approval",
-    "blocked", "completed", "failed", "cancelled",
+    "inbox",
+    "planned",
+    "in_progress",
+    "waiting",
+    "needs_approval",
+    "blocked",
+    "completed",
+    "failed",
+    "cancelled",
 )
 PRIORITIES = ("low", "normal", "high", "urgent")
 TERMINAL = frozenset({"completed", "cancelled"})
@@ -36,9 +43,7 @@ MANUAL_TRANSITIONS: dict[str, frozenset[str]] = {
     "cancelled": frozenset(),
 }
 
-_PRIORITY_RANK = case(
-    {"urgent": 0, "high": 1, "normal": 2, "low": 3}, value=Task.priority, else_=4
-)
+_PRIORITY_RANK = case({"urgent": 0, "high": 1, "normal": 2, "low": 3}, value=Task.priority, else_=4)
 
 
 def check_transition(task: Task, new_status: str, deadline_after: str | None) -> None:
@@ -49,17 +54,23 @@ def check_transition(task: Task, new_status: str, deadline_after: str | None) ->
         raise ApiError(422, "validation_error", f"Unknown status: {new_status}")
     if new_status in SYSTEM_ONLY:
         raise ApiError(
-            409, "invalid_transition", f"Status '{new_status}' is set by JARVIS, not manually",
+            409,
+            "invalid_transition",
+            f"Status '{new_status}' is set by JARVIS, not manually",
             {"from": current, "to": new_status},
         )
     if new_status not in MANUAL_TRANSITIONS[current]:
         raise ApiError(
-            409, "invalid_transition", f"Cannot move a task from '{current}' to '{new_status}'",
+            409,
+            "invalid_transition",
+            f"Cannot move a task from '{current}' to '{new_status}'",
             {"from": current, "to": new_status, "allowed": sorted(MANUAL_TRANSITIONS[current])},
         )
     if current == "inbox" and new_status == "planned" and not deadline_after:
         raise ApiError(
-            409, "invalid_transition", "Set a deadline before planning a task",
+            409,
+            "invalid_transition",
+            "Set a deadline before planning a task",
             {"from": current, "to": new_status},
         )
 

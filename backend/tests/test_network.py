@@ -60,7 +60,9 @@ def test_foreign_host_gets_403(client: TestClient) -> None:
 def test_origin_list_comes_from_config(data_dir: Path) -> None:
     settings = make_settings(data_dir, allowed_origins=["https://jarvis.tailnet-x.ts.net"])
     with TestClient(create_app(settings, secret_store=MemorySecretStore())) as c:
-        assert c.get("/api/v1/health", headers={"Origin": "https://jarvis.tailnet-x.ts.net"}).status_code == 200
+        assert (
+            c.get("/api/v1/health", headers={"Origin": "https://jarvis.tailnet-x.ts.net"}).status_code == 200
+        )
         assert c.get("/api/v1/health", headers={"Origin": "http://127.0.0.1:1420"}).status_code == 403
 
 

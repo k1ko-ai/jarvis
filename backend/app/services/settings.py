@@ -23,15 +23,29 @@ DEFAULTS: dict[str, Any] = {
 async def seed(session: AsyncSession) -> None:
     if await session.get(AppUser, 1) is None:
         session.add(
-            AppUser(id=1, display_name="", pin_hash=None, ui_language="ru",
-                    timezone="Asia/Tashkent", created_at=now_iso())
+            AppUser(
+                id=1,
+                display_name="",
+                pin_hash=None,
+                ui_language="ru",
+                timezone="Asia/Tashkent",
+                created_at=now_iso(),
+            )
         )
     personal = await session.scalar(select(Workspace).where(Workspace.kind == "personal"))
     if personal is None:
         session.add(
-            Workspace(id=new_id(), name="Personal", kind="personal", color="#5B8DEF",
-                      language="ru", currency="UZS", contains_client_pii=0, archived=0,
-                      created_at=now_iso())
+            Workspace(
+                id=new_id(),
+                name="Personal",
+                kind="personal",
+                color="#5B8DEF",
+                language="ru",
+                currency="UZS",
+                contains_client_pii=0,
+                archived=0,
+                created_at=now_iso(),
+            )
         )
     for key, value in DEFAULTS.items():
         if await session.get(Setting, key) is None:

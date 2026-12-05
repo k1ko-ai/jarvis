@@ -28,7 +28,41 @@ dev = [
   "httpx>=0.28,<1",
   "pytest>=8.3,<10",
   "pytest-asyncio>=0.25,<2",
+  # Lint (D-10)
+  "ruff>=0.8,<1",
+  "mypy>=1.13,<3",
 ]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["app/db/migrations/versions"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, S bandit (security), ASYNC, RUF
+select = ["E", "W", "F", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = [
+  "S101",   # assert is fine in tests and type narrowing
+  "RUF001", "RUF002", "RUF003",  # Cyrillic and typographic characters are intentional (ru/uz UI text)
+  "UP046", "UP047",  # Generic[...] stays readable for constrained repositories
+]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Query", "fastapi.Depends", "fastapi.File", "fastapi.Form", "fastapi.Header"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S104", "S105", "S106", "S108", "S311"]  # synthetic secrets, bind refusal, temp paths, randomness
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["app"]
+strict = true
+warn_unused_ignores = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["keyring.*", "alembic.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

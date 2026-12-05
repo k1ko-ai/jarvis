@@ -7,7 +7,7 @@ from another workspace is indistinguishable from a missing one.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeVar, cast
 
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,16 +26,20 @@ class ScopedRepository(Generic[ModelT]):
         self.session = session
         self.workspace_id = workspace_id
 
-    def query(self) -> Select[tuple[ModelT]]:
+    def query(self) -> Select[Any]:
         return select(self.model).where(self.model.workspace_id == self.workspace_id)
 
     async def get(self, item_id: str) -> ModelT | None:
-        return await self.session.scalar(self.query().where(self.model.id == item_id))
+        return cast("ModelT | None", await self.session.scalar(self.query().where(self.model.id == item_id)))
 
-    async def list(self, *conditions: Any, order_by: Any = None, limit: int | None = None) -> Sequence[ModelT]:
+    async def list(
+        self, *conditions: Any, order_by: Any = None, limit: int | None = None
+    ) -> Sequence[ModelT]:
         statement = self.query().where(*conditions)
         if order_by is not None:
-            statement = statement.order_by(*order_by) if isinstance(order_by, tuple) else statement.order_by(order_by)
+            statement = (
+                statement.order_by(*order_by) if isinstance(order_by, tuple) else statement.order_by(order_by)
+            )
         if limit is not None:
             statement = statement.limit(limit)
         return (await self.session.scalars(statement)).all()

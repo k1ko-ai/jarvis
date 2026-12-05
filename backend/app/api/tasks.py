@@ -20,8 +20,15 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 Priority = Literal["low", "normal", "high", "urgent"]
 Status = Literal[
-    "inbox", "planned", "in_progress", "waiting", "needs_approval",
-    "blocked", "completed", "failed", "cancelled",
+    "inbox",
+    "planned",
+    "in_progress",
+    "waiting",
+    "needs_approval",
+    "blocked",
+    "completed",
+    "failed",
+    "cancelled",
 ]
 View = Literal["today", "overdue", "waiting", "blocked", "upcoming"]
 
@@ -63,12 +70,22 @@ class TaskPatch(BaseModel):
 
 def out(task: Task) -> dict[str, object]:
     return {
-        "id": task.id, "workspace_id": task.workspace_id, "project_id": task.project_id,
-        "title": task.title, "description": task.description, "status": task.status,
-        "status_reason": task.status_reason, "priority": task.priority, "deadline": task.deadline,
-        "follow_up": task.follow_up, "follow_up_at": task.follow_up_at, "origin": task.origin,
-        "created_at": task.created_at, "updated_at": task.updated_at,
-        "started_at": task.started_at, "completed_at": task.completed_at,
+        "id": task.id,
+        "workspace_id": task.workspace_id,
+        "project_id": task.project_id,
+        "title": task.title,
+        "description": task.description,
+        "status": task.status,
+        "status_reason": task.status_reason,
+        "priority": task.priority,
+        "deadline": task.deadline,
+        "follow_up": task.follow_up,
+        "follow_up_at": task.follow_up_at,
+        "origin": task.origin,
+        "created_at": task.created_at,
+        "updated_at": task.updated_at,
+        "started_at": task.started_at,
+        "completed_at": task.completed_at,
         "allowed_status": sorted(MANUAL_TRANSITIONS[task.status]),
     }
 
@@ -110,10 +127,20 @@ async def create_task(body: TaskIn, workspace_id: WorkspaceId, db: DbDep) -> dic
     await _check_project(db, workspace_id, body.project_id)
     now = now_iso()
     task = Task(
-        id=new_id(), workspace_id=workspace_id, project_id=body.project_id, title=body.title.strip(),
-        description=body.description, status="inbox", priority=body.priority, deadline=body.deadline,
-        follow_up=body.follow_up, follow_up_at=body.follow_up_at, origin="manual",
-        assigned_agent="owner", created_at=now, updated_at=now,
+        id=new_id(),
+        workspace_id=workspace_id,
+        project_id=body.project_id,
+        title=body.title.strip(),
+        description=body.description,
+        status="inbox",
+        priority=body.priority,
+        deadline=body.deadline,
+        follow_up=body.follow_up,
+        follow_up_at=body.follow_up_at,
+        origin="manual",
+        assigned_agent="owner",
+        created_at=now,
+        updated_at=now,
     )
     TaskRepository(db, workspace_id).add(task)
     await db.commit()
@@ -129,7 +156,9 @@ async def get_task(task_id: str, workspace_id: WorkspaceId, db: DbDep) -> dict[s
 
 
 @router.patch("/{task_id}")
-async def update_task(task_id: str, body: TaskPatch, workspace_id: WorkspaceId, db: DbDep) -> dict[str, object]:
+async def update_task(
+    task_id: str, body: TaskPatch, workspace_id: WorkspaceId, db: DbDep
+) -> dict[str, object]:
     task = await TaskRepository(db, workspace_id).get(task_id)
     if task is None:
         raise not_found("Task")
@@ -152,8 +181,12 @@ async def update_task(task_id: str, body: TaskPatch, workspace_id: WorkspaceId, 
         old = task.status
         apply_status(task, new_status, now)
         task.status_reason = reason
-        await audit.append(db, "task.status", target=task.id,
-                           data={"from": old, "to": new_status, "workspace_id": workspace_id})
+        await audit.append(
+            db,
+            "task.status",
+            target=task.id,
+            data={"from": old, "to": new_status, "workspace_id": workspace_id},
+        )
     elif "status_reason" in body.model_fields_set:
         task.status_reason = reason
     task.updated_at = now
@@ -172,4 +205,4 @@ async def delete_task(task_id: str, workspace_id: WorkspaceId, db: DbDep) -> Non
     await db.commit()
 
 
-__all__ = ["router", "STATUSES"]
+__all__ = ["STATUSES", "router"]

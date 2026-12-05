@@ -39,9 +39,15 @@ class WorkspacePatch(BaseModel):
 
 def out(ws: Workspace) -> dict[str, object]:
     return {
-        "id": ws.id, "name": ws.name, "kind": ws.kind, "color": ws.color, "language": ws.language,
-        "currency": ws.currency, "contains_client_pii": bool(ws.contains_client_pii),
-        "archived": bool(ws.archived), "created_at": ws.created_at,
+        "id": ws.id,
+        "name": ws.name,
+        "kind": ws.kind,
+        "color": ws.color,
+        "language": ws.language,
+        "currency": ws.currency,
+        "contains_client_pii": bool(ws.contains_client_pii),
+        "archived": bool(ws.archived),
+        "created_at": ws.created_at,
     }
 
 
@@ -65,20 +71,32 @@ async def list_workspaces(_ctx: Auth, db: DbDep, include_archived: bool = False)
 @router.post("", status_code=201)
 async def create_workspace(body: WorkspaceIn, _ctx: Auth, db: DbDep) -> dict[str, object]:
     ws = Workspace(
-        id=new_id(), name=body.name.strip(), kind=body.kind, color=body.color or "#5B8DEF",
-        language=body.language, currency=body.currency,
-        contains_client_pii=int(body.contains_client_pii), archived=0, created_at=now_iso(),
+        id=new_id(),
+        name=body.name.strip(),
+        kind=body.kind,
+        color=body.color or "#5B8DEF",
+        language=body.language,
+        currency=body.currency,
+        contains_client_pii=int(body.contains_client_pii),
+        archived=0,
+        created_at=now_iso(),
     )
     db.add(ws)
     await _flush_unique(db)
-    await audit.append(db, "workspace.create", target=ws.id,
-                       data={"name": ws.name, "contains_client_pii": body.contains_client_pii})
+    await audit.append(
+        db,
+        "workspace.create",
+        target=ws.id,
+        data={"name": ws.name, "contains_client_pii": body.contains_client_pii},
+    )
     await db.commit()
     return out(ws)
 
 
 @router.patch("/{workspace_id}")
-async def update_workspace(workspace_id: str, body: WorkspacePatch, _ctx: Auth, db: DbDep) -> dict[str, object]:
+async def update_workspace(
+    workspace_id: str, body: WorkspacePatch, _ctx: Auth, db: DbDep
+) -> dict[str, object]:
     ws = await db.get(Workspace, workspace_id)
     if ws is None:
         raise not_found("Workspace")
@@ -98,7 +116,9 @@ async def update_workspace(workspace_id: str, body: WorkspacePatch, _ctx: Auth, 
 
 
 @router.post("/{workspace_id}/archive")
-async def archive_workspace(workspace_id: str, _ctx: Auth, db: DbDep, archived: bool = True) -> dict[str, object]:
+async def archive_workspace(
+    workspace_id: str, _ctx: Auth, db: DbDep, archived: bool = True
+) -> dict[str, object]:
     ws = await db.get(Workspace, workspace_id)
     if ws is None:
         raise not_found("Workspace")

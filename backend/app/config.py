@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     launch_url_base: str | None = None  # where the launch link points; default http://127.0.0.1:<port>
     launch_code_ttl_s: int = Field(default=300, ge=10, le=3600)
     session_ttl_hours: int = Field(default=12, ge=1, le=168)
-    secret_backend: Literal["auto", "keyring", "env", "memory"] = "auto"
+    secret_backend: Literal["auto", "keyring", "env", "memory"] = "auto"  # noqa: S105 (backend name)
 
     @field_validator("allowed_origins", "allowed_hosts", mode="before")
     @classmethod
@@ -104,18 +104,6 @@ def check_bind_host(settings: Settings) -> str | None:
             "Set JARVIS_ALLOW_NON_LOOPBACK=1 only for Replit development."
         )
     return f"binding to non-loopback host {settings.host!r} because JARVIS_ALLOW_NON_LOOPBACK=1"
-
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: object,
-        env_settings: object,
-        dotenv_settings: object,
-        file_secret_settings: object,
-    ) -> tuple[object, ...]:
-        """Let environment variables override values loaded from TOML."""
-        return (env_settings, init_settings, dotenv_settings, file_secret_settings)
 
 
 def config_file_path() -> Path:

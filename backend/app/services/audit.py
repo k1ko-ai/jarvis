@@ -54,9 +54,7 @@ async def append(
     last = await session.scalar(select(AuditEntry.hash).order_by(AuditEntry.id.desc()).limit(1))
     prev_hash = last or GENESIS_HASH
     ts = now_iso()
-    data_json = (
-        json.dumps(redact_obj(data), ensure_ascii=False, sort_keys=True) if data is not None else None
-    )
+    data_json = json.dumps(redact_obj(data), ensure_ascii=False, sort_keys=True) if data is not None else None
     entry = AuditEntry(
         ts=ts,
         actor=actor,

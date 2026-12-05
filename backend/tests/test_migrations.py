@@ -4,7 +4,14 @@ from pathlib import Path
 from app.db.engine import downgrade_database, upgrade_database
 
 PHASE1_TABLES = {
-    "app_user", "settings", "devices", "audit_log", "permission_grants", "workspaces", "projects", "tasks",
+    "app_user",
+    "settings",
+    "devices",
+    "audit_log",
+    "permission_grants",
+    "workspaces",
+    "projects",
+    "tasks",
 }
 
 

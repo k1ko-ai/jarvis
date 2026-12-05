@@ -16,7 +16,9 @@ def test_secret_value_never_leaves_the_store(data_dir: Path, caplog: pytest.LogC
     store = MemorySecretStore()
     with TestClient(create_app(make_settings(data_dir), secret_store=store)) as c:
         device = pair_device(c)
-        put = c.put("/api/v1/secrets/openai.api_key", json={"value": SYNTHETIC_SECRET}, headers=device.headers)
+        put = c.put(
+            "/api/v1/secrets/openai.api_key", json={"value": SYNTHETIC_SECRET}, headers=device.headers
+        )
         assert put.status_code == 204
         listing = c.get("/api/v1/secrets", headers=device.headers)
         audit = c.get("/api/v1/audit", headers=device.headers)
@@ -35,7 +37,9 @@ def test_secret_delete(client: TestClient, owner: Device) -> None:
 
 
 def test_bad_secret_name(client: TestClient, owner: Device) -> None:
-    assert client.put("/api/v1/secrets/Bad Name", json={"value": "v"}, headers=owner.headers).status_code == 422
+    assert (
+        client.put("/api/v1/secrets/Bad Name", json={"value": "v"}, headers=owner.headers).status_code == 422
+    )
 
 
 def test_env_store_is_read_only(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,7 +83,9 @@ def test_spa_fallback_serves_index(data_dir: Path) -> None:
     dist.mkdir(parents=True)
     (dist / "index.html").write_text("<html>jarvis</html>", "utf-8")
     (dist / "app.js").write_text("console.log(1)", "utf-8")
-    with TestClient(create_app(make_settings(data_dir, frontend_dist=dist), secret_store=MemorySecretStore())) as c:
+    with TestClient(
+        create_app(make_settings(data_dir, frontend_dist=dist), secret_store=MemorySecretStore())
+    ) as c:
         assert c.get("/").text == "<html>jarvis</html>"
         assert c.get("/tasks").text == "<html>jarvis</html>"
         assert c.get("/app.js").text == "console.log(1)"
@@ -89,7 +95,9 @@ def test_spa_fallback_serves_index(data_dir: Path) -> None:
 
 
 def test_launch_link_goes_to_console_not_log(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    with TestClient(create_app(make_settings(data_dir), secret_store=MemorySecretStore(), print_launch_link=True)):
+    with TestClient(
+        create_app(make_settings(data_dir), secret_store=MemorySecretStore(), print_launch_link=True)
+    ):
         pass
     out = capsys.readouterr().out
     assert "#launch=" in out

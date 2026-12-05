@@ -65,7 +65,9 @@ def test_system_only_statuses_cannot_be_set_manually(
 
 
 @pytest.mark.parametrize("terminal", ["completed", "cancelled"])
-def test_terminal_statuses_have_no_exit(client: TestClient, owner: Device, personal_ws: str, terminal: str) -> None:
+def test_terminal_statuses_have_no_exit(
+    client: TestClient, owner: Device, personal_ws: str, terminal: str
+) -> None:
     h = ws_headers(owner, personal_ws)
     task = _create(client, h)
     assert _status(client, h, task["id"], terminal).status_code == 200
@@ -77,7 +79,10 @@ def test_waiting_cannot_jump_to_completed(client: TestClient, owner: Device, per
     h = ws_headers(owner, personal_ws)
     task = _create(client, h)
     _status(client, h, task["id"], "in_progress")
-    assert _status(client, h, task["id"], "waiting", status_reason="external").json()["status_reason"] == "external"
+    assert (
+        _status(client, h, task["id"], "waiting", status_reason="external").json()["status_reason"]
+        == "external"
+    )
     assert _status(client, h, task["id"], "completed").status_code == 409
 
 
@@ -131,7 +136,8 @@ def test_today_is_sorted_by_priority(client: TestClient, owner: Device, personal
 
 def test_deadline_must_have_timezone(client: TestClient, owner: Device, personal_ws: str) -> None:
     response = client.post(
-        "/api/v1/tasks", json={"title": "x", "deadline": "2026-12-05T10:00:00"},
+        "/api/v1/tasks",
+        json={"title": "x", "deadline": "2026-12-05T10:00:00"},
         headers=ws_headers(owner, personal_ws),
     )
     assert response.status_code == 422
@@ -139,9 +145,13 @@ def test_deadline_must_have_timezone(client: TestClient, owner: Device, personal
 
 def test_task_project_must_be_in_same_workspace(client: TestClient, owner: Device, personal_ws: str) -> None:
     other = client.post("/api/v1/workspaces", json={"name": "Co"}, headers=owner.headers).json()
-    project = client.post("/api/v1/projects", json={"name": "P"}, headers=ws_headers(owner, other["id"])).json()
+    project = client.post(
+        "/api/v1/projects", json={"name": "P"}, headers=ws_headers(owner, other["id"])
+    ).json()
     response = client.post(
-        "/api/v1/tasks", json={"title": "x", "project_id": project["id"]}, headers=ws_headers(owner, personal_ws)
+        "/api/v1/tasks",
+        json={"title": "x", "project_id": project["id"]},
+        headers=ws_headers(owner, personal_ws),
     )
     assert response.status_code == 422
 

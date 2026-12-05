@@ -58,7 +58,9 @@ def test_audit_data_is_redacted(client: TestClient, owner: Device) -> None:
         headers=owner.headers,
     )
     with _db(client) as connection:
-        rows = [r[0] for r in connection.execute("SELECT data_json FROM audit_log WHERE data_json IS NOT NULL")]
+        rows = [
+            r[0] for r in connection.execute("SELECT data_json FROM audit_log WHERE data_json IS NOT NULL")
+        ]
     assert not any("abcdefghijklmnop" in r for r in rows)
 
 
