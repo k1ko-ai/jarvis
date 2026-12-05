@@ -43,7 +43,7 @@ const en = {
     shortcuts: "Enter — send, Shift+Enter — new line", conversations: "Conversations", back: "Back to conversations",
   },
   ai: {
-    piiTitle: "Client-data workspaces (CG-1)", piiText: "Only the checked providers receive requests from these workspaces, also as a backup model.", 
+    modelStatus: { unavailable: "model unavailable" }, piiTitle: "Client-data workspaces (CG-1)", piiText: "Only the checked providers receive requests from these workspaces, also as a backup model.", 
     title: "AI Providers", intro: "API keys are stored in the Windows Credential Manager and never shown again. Set a spending limit in the provider's console too.",
     providers: "Providers", add: "Add provider", id: "ID (latin letters, digits, -)", kind: "Type", name: "Name", baseUrl: "Base URL (only for OpenAI-compatible)", apiKey: "API key", keySet: "key saved", keyMissing: "no key",
     replaceKey: "Replace key", deleteKey: "Delete key", test: "Test connection", testOk: "Connection OK: {{count}} models, {{ms}} ms", enabled: "Enabled", makeDefault: "Default", deleteConfirm: "Delete provider {{name}}? Its key is removed too.",

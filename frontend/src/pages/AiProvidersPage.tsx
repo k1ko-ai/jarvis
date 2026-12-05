@@ -118,7 +118,7 @@ function ProviderCard({ provider }: { provider: Provider }) {
           <button type="button" className="btn btn--small btn--ghost-danger" onClick={() => void act(() => providerApi.deleteKey(provider.id), t("app.saved"))}>{t("ai.deleteKey")}</button>
         )}
         <label className="check">
-          <input type="checkbox" checked={provider.enabled} onChange={(e) => void act(() => providerApi.update(provider.id, { enabled: e.target.checked }))} />
+          <input type="checkbox" checked={provider.enabled} onChange={() => void act(() => providerApi.update(provider.id, { enabled: !provider.enabled }))} />
           {t("ai.enabled")}
         </label>
         <label className="check">
@@ -340,7 +340,9 @@ function RolesPanel({ providers }: { providers: Provider[] }) {
                 <tr key={role.role}>
                   <td>
                     {label}
-                    {role.model_status && role.model_status !== "ok" && <span className="badge badge--warn">{role.model_status}</span>}
+                    {role.provider_id && role.model_status && !["ok", "available", "unknown"].includes(role.model_status) && (
+                      <span className="badge badge--warn">{t(`ai.modelStatus.${role.model_status}`, { defaultValue: role.model_status })}</span>
+                    )}
                   </td>
                   <td>
                     <div className="row" style={{ gap: 6 }}>
@@ -473,7 +475,7 @@ function PiiWorkspace({ workspace, providers }: { workspace: Workspace; provider
       <div className="row">
         {providers.map((p) => (
           <label key={p.id} className="check">
-            <input type="checkbox" checked={ids.includes(p.id)} disabled={allowed.isLoading} onChange={(e) => void toggle(p.id, e.target.checked)} />
+            <input type="checkbox" checked={ids.includes(p.id)} disabled={allowed.isLoading} onChange={() => void toggle(p.id, !ids.includes(p.id))} />
             {p.display_name}
           </label>
         ))}

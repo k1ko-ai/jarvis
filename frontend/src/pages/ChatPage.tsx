@@ -45,7 +45,7 @@ export default function ChatPage() {
       <aside className="panel chat-list" aria-label={t("chat.conversations")}>
         <div className="chat-list__head">
           <h1 className="page__title">{t("chat.title")}</h1>
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void startNew()}>+ {t("chat.new")}</button>
+          <button type="button" className="btn btn--primary" disabled={busy || !current} onClick={() => void startNew()}>+ {t("chat.new")}</button>
         </div>
         {items.length === 0 ? (
           <p className="muted">{conversations.isLoading ? t("app.loading") : t("chat.empty")}</p>
@@ -77,7 +77,7 @@ export default function ChatPage() {
       ) : (
         <section className="panel chat-thread chat-thread--empty">
           <p className="muted">{t("chat.pick")}</p>
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void startNew()}>+ {t("chat.new")}</button>
+          <button type="button" className="btn btn--primary" disabled={busy || !current} onClick={() => void startNew()}>+ {t("chat.new")}</button>
         </section>
       )}
     </div>
@@ -423,7 +423,8 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
 }
 
 function FallbackDialog({ request, onAnswer }: { request: FallbackRequest; onAnswer(decision: "once" | "session" | "no"): void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const reasonKey = `errors.${request.error}`;
   return (
     <Modal
       title={t("chat.fallbackTitle")}
@@ -440,7 +441,7 @@ function FallbackDialog({ request, onAnswer }: { request: FallbackRequest; onAns
         {t("chat.fallbackText", {
           from: `${request.from.provider_id} · ${request.from.model}`,
           to: `${request.to.provider_id} · ${request.to.model}`,
-          reason: request.reason,
+          reason: i18n.exists(reasonKey) ? t(reasonKey) : request.reason,
         })}
       </p>
       {request.cost_ratio !== null && request.cost_ratio > 1 && <p className="warn">{t("chat.fallbackCost", { ratio: request.cost_ratio })}</p>}

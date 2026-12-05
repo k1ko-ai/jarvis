@@ -45,7 +45,7 @@ const uz: Dict = {
     shortcuts: "Enter — yuborish, Shift+Enter — yangi qator", conversations: "Suhbatlar", back: "Suhbatlarga qaytish",
   },
   ai: {
-    piiTitle: "Mijoz maʼlumotlari bor maydonlar (CG-1)", piiText: "Bu maydonlardan soʻrovlarni faqat belgilangan provayderlar oladi, zaxira sifatida ham.", 
+    modelStatus: { unavailable: "model mavjud emas" }, piiTitle: "Mijoz maʼlumotlari bor maydonlar (CG-1)", piiText: "Bu maydonlardan soʻrovlarni faqat belgilangan provayderlar oladi, zaxira sifatida ham.", 
     title: "AI provayderlar", intro: "API kalitlari Windows hisob maʼlumotlari menejerida saqlanadi va qayta koʻrsatilmaydi. Xarajat limitini provayder konsolida ham qoʻying.",
     providers: "Provayderlar", add: "Provayder qoʻshish", id: "ID (lotin harflari, raqamlar, -)", kind: "Turi", name: "Nomi", baseUrl: "Asosiy URL (faqat OpenAI-mos uchun)", apiKey: "API kaliti", keySet: "kalit saqlangan", keyMissing: "kalit yoʻq",
     replaceKey: "Kalitni almashtirish", deleteKey: "Kalitni oʻchirish", test: "Aloqani tekshirish", testOk: "Aloqa bor: {{count}} ta model, {{ms}} ms", enabled: "Yoqilgan", makeDefault: "Asosiy", deleteConfirm: "{{name}} provayderi oʻchirilsinmi? Uning kaliti ham oʻchiriladi.",

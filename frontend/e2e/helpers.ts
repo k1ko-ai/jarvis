@@ -16,13 +16,15 @@ export async function newPage(browser: Browser, info: TestInfo): Promise<Page> {
 }
 
 /** Accessible-ish name used both when clicking and when sweeping for unexercised controls. */
-async function nameOf(locator: Locator): Promise<string> {
-  return locator.evaluate((el) => {
-    const label = el.getAttribute("aria-label");
-    if (label) return label;
-    if (el.tagName === "SELECT") return el.closest("label")?.querySelector("span")?.textContent?.trim() ?? "select";
-    return (el.textContent ?? "").replace(/\s+/g, " ").trim() || el.getAttribute("title") || "?";
-  });
+function controlName(el: Element): string {
+  const label = el.getAttribute("aria-label");
+  if (label) return label;
+  if (el.tagName === "SELECT") return el.closest("label")?.querySelector("span")?.textContent?.trim() ?? "select";
+  return (el.textContent ?? "").replace(/\s+/g, " ").trim() || el.getAttribute("title") || "?";
+}
+
+export async function nameOf(locator: Locator): Promise<string> {
+  return locator.evaluate(controlName);
 }
 
 /**
@@ -47,8 +49,17 @@ export class Coverage {
 
   async unexercised(page: Page): Promise<string[]> {
     const controls = page.locator("main button:visible, main a[href]:visible, main select:visible, header button:visible, header select:visible, nav a:visible");
-    const names = new Set<string>();
-    for (const control of await controls.all()) names.add(await nameOf(control));
+    // One pass in the page: a re-render between listing and reading cannot leave a stale handle.
+    // Same naming rule as controlName (a page function cannot call helpers from this file).
+    const found = await controls.evaluateAll((els) =>
+      els.map((el) => {
+        const label = el.getAttribute("aria-label");
+        if (label) return label;
+        if (el.tagName === "SELECT") return el.closest("label")?.querySelector("span")?.textContent?.trim() ?? "select";
+        return (el.textContent ?? "").replace(/\s+/g, " ").trim() || el.getAttribute("title") || "?";
+      }),
+    );
+    const names = new Set(found);
     return [...names].filter((name) => !this.used.has(name));
   }
 }

@@ -17,7 +17,7 @@ const heading = () => page.getByRole("heading", { level: 1 });
 const toast = (text: string | RegExp) => page.getByRole("status").filter({ hasText: text }).first();
 const modal = () => page.getByRole("dialog");
 
-async function go(section: "Главная" | "Задачи" | "Проекты" | "Журнал" | "Настройки", title: string | RegExp) {
+async function go(section: "Главная" | "AI-чат" | "Задачи" | "Проекты" | "Журнал" | "Настройки", title: string | RegExp) {
   await cov.click(nav(section));
   await expect(heading()).toHaveText(title);
 }
@@ -64,9 +64,10 @@ test("a reload keeps the device but asks for the PIN again", async () => {
   await expect(heading()).toContainText(/Добр/);
 });
 
-test("only the Phase 1 sections are shown and each opens", async () => {
+test("only the Phase 1–2 sections are shown and each opens", async () => {
   const links = page.getByRole("navigation").getByRole("link");
-  await expect(links).toHaveText([/Главная/, /Задачи/, /Проекты/, /Журнал/, /Настройки/]);
+  await expect(links).toHaveText([/Главная/, /AI-чат/, /Задачи/, /Проекты/, /Журнал/, /Настройки/]);
+  await go("AI-чат", "AI-чат");
   await go("Задачи", "Задачи");
   await go("Проекты", "Проекты");
   await go("Журнал", "Журнал");
@@ -319,6 +320,15 @@ test("language switch changes the interface", async () => {
   await page.getByLabel("Til").selectOption("ru");
   await page.getByRole("button", { name: "Saqlash" }).click();
   await expect(heading()).toHaveText("Настройки");
+});
+
+test("Phase 2 entry points open AI providers (no provider yet)", async () => {
+  await go("Главная", /Добр/);
+  await cov.click(page.getByRole("link", { name: "Настроить AI-провайдеров →" }));
+  await expect(heading()).toHaveText("AI-провайдеры");
+  await go("Настройки", "Настройки");
+  await cov.click(page.getByRole("link", { name: "AI-провайдеры →" }));
+  await expect(heading()).toHaveText("AI-провайдеры");
 });
 
 test("layout: touch targets ≥ 44 px and no horizontal scroll on every screen", async () => {
