@@ -34,6 +34,10 @@ def _script(provider_id: str):  # type: ignore[no-untyped-def]
         text = request.messages[-1].content.lower() if request.messages else ""
         if "fail" in text and provider_id != "backup":
             return FakeTurn(error="server_error")
+        if "story cut" in text:  # the output cap ran out mid-word (R2-6)
+            return FakeTurn(text="Начало рассказа. Меня зовут М", finish_reason="length")
+        if "story empty" in text:  # thinking used up the whole output cap
+            return FakeTurn(text="", finish_reason="length")
         if "slow" in text:
             return FakeTurn(text="Long answer, word by word. " * 200, chunk_delay_s=0.05)
         if provider_id == "backup":

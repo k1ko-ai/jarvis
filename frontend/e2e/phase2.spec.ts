@@ -129,6 +129,17 @@ test("Stop ends a streaming reply and Retry answers again", async () => {
   await expect(assistant().last().getByText("Остановлено")).toBeVisible();
 });
 
+test("a reply cut at the length limit is marked; an empty one fails with Retry", async () => {
+  await send("Story cut please");
+  await expect(assistant().last()).toContainText("Меня зовут М");
+  await expect(assistant().last().getByText(/Ответ обрезан: достигнут лимит длины/)).toBeVisible();
+  await send("Story empty please");
+  await expect(assistant().last().getByText("Ответ не получен: Модель исчерпала лимит длины, не написав текст")).toBeVisible();
+  await expect(assistant().last().getByRole("button", { name: "↻ Повторить" })).toBeVisible();
+  await send("Составь короткий список");
+  await expect(assistant().last().locator("strong")).toHaveText("Готово.");
+});
+
 test("fallback asks first and is labelled when accepted", async () => {
   await openAi();
   await cov.click(page.getByRole("button", { name: "+ Добавить провайдера" }));

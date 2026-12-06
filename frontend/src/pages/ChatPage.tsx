@@ -239,6 +239,9 @@ function MessageItem({ message, live, isLast, onRetry }: { message: ChatMessage;
           <ul className="msg__tools">{live.tools.map((x) => <li key={x.tool} className={`tool tool--${x.status}`}>{x.tool}</li>)}</ul>
         ) : null}
         {message.status === "cancelled" && <p className="msg__status">{t("chat.cancelled")}</p>}
+        {message.status === "done" && message.error_code === "output_truncated" && (
+          <p className="msg__status">{t("chat.truncated")}</p>
+        )}
         {message.status === "error" && (
           <p className="msg__status msg__status--error">
             {t("chat.failed")}: {message.error_code && i18n.exists(errorKey) ? t(errorKey) : message.error_code}

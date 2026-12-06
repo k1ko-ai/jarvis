@@ -44,7 +44,12 @@ log = structlog.get_logger("jarvis.chat")
 
 MAX_TOOL_ROUNDS = 5
 COST_ASK_RATIO = 3.0
-DEFAULT_MAX_TOKENS = 2048
+# Output cap per model call. Models that think before answering (e.g. Claude Sonnet 5.5, whose
+# thinking is on by default and not shown) spend part of it on thinking; 2048 left long replies
+# cut off or empty. Only generated tokens are billed, so a high cap does not raise the cost of
+# short replies.
+DEFAULT_MAX_TOKENS = 16000
+TRUNCATED = "output_truncated"
 
 
 @dataclass
@@ -170,6 +175,7 @@ class ChatRunner:
         self.target: Target | None = None
         self._round_text: list[str] = []
         self._agent_id: str | None = None
+        self.truncated = False  # the last model call stopped at max_tokens
 
     async def emit(self, event: dict[str, Any]) -> None:
         await self.hub.broadcast(
@@ -194,6 +200,13 @@ class ChatRunner:
         except Exception as exc:
             log.error("run_failed", run_id=self.spec.run_id, error_type=type(exc).__name__)
             status, error = "error", {"code": "internal_error", "message": "Internal error"}
+        if status == "done" and self.truncated:
+            # Never save a cut-off reply as complete: with no text it is a failure the owner can
+            # retry; with text it stays, marked as cut off by the length limit.
+            log.warning("reply_truncated", run_id=self.spec.run_id, has_text=bool("".join(self.text).strip()))
+            if not "".join(self.text).strip():
+                status = "error"
+            error = {"code": TRUNCATED, "message": "The reply reached the length limit"}
         # Persisting must survive the cancellation that may have brought us here, and a
         # second cancel (Emergency Stop, then shutdown) must not orphan it: wait for it anyway.
         finish = asyncio.ensure_future(self._finish(status, error))
@@ -379,6 +392,7 @@ class ChatRunner:
                     calls.append(chunk.tool_call)
                 elif chunk.kind == "done":
                     usage = chunk.usage or usage
+                    self.truncated = chunk.finish_reason == "length"
                     if chunk.finish_reason == "refused" and not self._round_text:
                         refusal = "The model declined to answer this request."
                         self.text.append(refusal)
