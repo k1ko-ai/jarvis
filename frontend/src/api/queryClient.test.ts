@@ -14,7 +14,11 @@ describe("local backend without internet (R2-14)", () => {
       expect.arrayContaining([["messages"], ["conversations"], ["system"], ["health"]]),
     );
     expect(invalidationsFor("auth.ok", false)).toEqual([["system"], ["health"]]);
-    expect(invalidationsFor("chat.done", true)).toEqual([["providers-status"]]);
+    expect(invalidationsFor("chat.done", true)).toEqual([["providers-status"], ["memory"]]);
     expect(invalidationsFor("chat.delta", true)).toEqual([]);
+  });
+
+  it("a memory write refreshes the memory screen and widget", () => {
+    expect(invalidationsFor("memory.written", false)).toEqual([["memory"]]);
   });
 });

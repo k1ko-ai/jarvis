@@ -14,8 +14,9 @@ const WS_UNAUTHORIZED = 4401;
  */
 export function invalidationsFor(type: unknown, reconnected: boolean): string[][] {
   if (type === "system.kill_switch") return [["system"], ["health"]];
-  if (type === "auth.ok") return reconnected ? [["system"], ["health"], ["messages"], ["conversations"]] : [["system"], ["health"]];
-  if (type === "chat.done") return [["providers-status"]];
+  if (type === "auth.ok") return reconnected ? [["system"], ["health"], ["messages"], ["conversations"], ["memory"]] : [["system"], ["health"]];
+  if (type === "chat.done") return [["providers-status"], ["memory"]];
+  if (type === "memory.written") return [["memory"]];
   return [];
 }
 

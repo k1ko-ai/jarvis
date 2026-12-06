@@ -9,6 +9,7 @@ import {
 import { ApiError } from "../api/client";
 import type { Attachment, ChatMessage, FallbackRequest, FeedbackKind } from "../api/types";
 import { Markdown } from "../chat/Markdown";
+import { MemoryCandidatesCard } from "../chat/MemoryCandidates";
 import { type LiveRun, useChatLive } from "../chat/useChatLive";
 import { ConfirmDialog, Modal } from "../components/Modal";
 import { useErrorText, useToast } from "../components/Toasts";
@@ -251,6 +252,7 @@ function MessageItem({ message, live, isLast, onRetry }: { message: ChatMessage;
           <button type="button" className="btn btn--small" onClick={onRetry}>↻ {t("chat.retry")}</button>
         )}
       </div>
+      {!streaming && message.used?.memory_candidates && <MemoryCandidatesCard candidates={message.used.memory_candidates} />}
       {!streaming && message.used && <UsedBlock message={message} />}
       {!streaming && (message.status === "done" || message.status === "cancelled") && <FeedbackBar message={message} />}
     </li>
@@ -270,6 +272,7 @@ function UsedBlock({ message }: { message: ChatMessage }) {
       <dl className="kv">
         <dt>{t("ai.role")}</dt><dd>{t(`ai.roleNames.${used.role}`, { defaultValue: used.role })}</dd>
         <dt>{t("ai.model")}</dt><dd className="mono">{used.provider} · {used.model}</dd>
+        {used.memory && used.memory.length > 0 && (<><dt>{t("memory.widget")}</dt><dd>{used.memory.length}</dd></>)}
         {used.tools.length > 0 && (<><dt>{t("chat.tools")}</dt><dd>{used.tools.map((x) => `${x.name}${x.ok ? "" : " ✗"}`).join(", ")}</dd></>)}
         {message.tokens && (<><dt>Tokens</dt><dd className="mono">{message.tokens.in ?? 0} / {message.tokens.out ?? 0}</dd></>)}
       </dl>

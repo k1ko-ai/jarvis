@@ -12,6 +12,7 @@ export const NAV_ITEMS = [
   { to: "/chat", key: "chat", icon: "✦" },
   { to: "/tasks", key: "tasks", icon: "☑" },
   { to: "/projects", key: "projects", icon: "▤" },
+  { to: "/memory", key: "memory", icon: "◈" },
   { to: "/activity", key: "activity", icon: "≋" },
   { to: "/settings", key: "settings", icon: "⚙" },
 ] as const;

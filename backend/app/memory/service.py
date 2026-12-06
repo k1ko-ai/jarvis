@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 import numpy as np
 import structlog
-from sqlalchemy import func, select, text
+from sqlalchemy import bindparam, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -97,7 +97,10 @@ def format_block(hits: list[Hit]) -> str:
     for hit in hits:
         item = hit.item
         date = (item.updated_at or item.created_at)[:10]
-        lines.append(f"[{item.kind}, {date}, {item.source_type}, conf {item.confidence:.1f}] {item.content}")
+        lines.append(
+            f"[{item.kind}, {item.type}, {item.category}, {date}, {item.source_type}, "
+            f"conf {item.confidence:.1f}] {item.content}"
+        )
     lines.append("</memory>")
     return "\n".join(lines)
 
@@ -405,20 +408,29 @@ class MemoryService:
 
     # ------------------------------------------------------------ retrieval
 
-    async def _fts(self, session: AsyncSession, workspace_id: str, query: str) -> dict[str, float]:
+    async def _fts(
+        self, session: AsyncSession, workspace_id: str, query: str, statuses: tuple[str, ...]
+    ) -> dict[str, float]:
         cipher, _ = self._require()
         tokens = cipher.query_tokens(query_words(query))
         if not tokens:
             return {}
         match = " OR ".join(tokens)  # hex tokens: nothing to quote or escape
+        statement = text(
+            "SELECT f.item_id, bm25(memory_fts) AS rank FROM memory_fts f "
+            "JOIN memory_items m ON m.id = f.item_id "
+            "WHERE memory_fts MATCH :q AND m.workspace_id = :ws AND m.status IN :statuses "
+            "AND (m.valid_until IS NULL OR m.valid_until > :now) ORDER BY rank LIMIT :k"
+        ).bindparams(bindparam("statuses", expanding=True))
         rows = await session.execute(
-            text(
-                "SELECT f.item_id, bm25(memory_fts) AS rank FROM memory_fts f "
-                "JOIN memory_items m ON m.id = f.item_id "
-                "WHERE memory_fts MATCH :q AND m.workspace_id = :ws AND m.status = 'active' "
-                "AND (m.valid_until IS NULL OR m.valid_until > :now) ORDER BY rank LIMIT :k"
-            ),
-            {"q": match, "ws": workspace_id, "now": now_iso(), "k": CANDIDATES_PER_SOURCE},
+            statement,
+            {
+                "q": match,
+                "ws": workspace_id,
+                "now": now_iso(),
+                "k": CANDIDATES_PER_SOURCE,
+                "statuses": list(statuses),
+            },
         )
         return {item_id: float(rank) for item_id, rank in rows.all()}
 
@@ -431,18 +443,20 @@ class MemoryService:
         limit: int = 8,
         budget_tokens: int = DEFAULT_BUDGET_TOKENS,
         touch: bool = True,
+        statuses: tuple[str, ...] = ("active",),
     ) -> list[Hit]:
+        """Relevant items of one workspace (only ``active`` ones unless told otherwise)."""
         if not workspace_id:
             raise ValueError("workspace_id is required")
         if not self.available:
             return []
         _, store = self._require()
-        bm25 = await self._fts(session, workspace_id, query)
+        bm25 = await self._fts(session, workspace_id, query, statuses)
         similarity: dict[str, float] = {}
         query_vector = await self._embed_query(query)
         if query_vector is not None and self.embedder is not None:
             for item_id, sim in await store.search(
-                session, workspace_id, self.embedder.name, query_vector, CANDIDATES_PER_SOURCE
+                session, workspace_id, self.embedder.name, query_vector, CANDIDATES_PER_SOURCE, statuses
             ):
                 similarity[item_id] = sim
         if similarity:
@@ -458,7 +472,7 @@ class MemoryService:
         items = {
             i.id: i
             for i in await self.list_items(
-                session, workspace_id, MemoryItem.id.in_(relevant), MemoryItem.status == "active"
+                session, workspace_id, MemoryItem.id.in_(relevant), MemoryItem.status.in_(statuses)
             )
         }
         embeddings = await store.vectors_of(session, list(items))

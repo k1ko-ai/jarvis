@@ -31,11 +31,23 @@ from app.chat.fallback import FallbackBroker
 from app.chat.tools import ToolContext, run_tool, tools_for
 from app.core.clock import now_iso
 from app.core.errors import ApiError
-from app.db.models import AgentProfile, Conversation, Message, ModelRole, Provider, Upload, Workspace
+from app.db.models import (
+    MESSAGE_ROWID,
+    AgentProfile,
+    Conversation,
+    MemoryItem,
+    Message,
+    ModelRole,
+    Provider,
+    Upload,
+    Workspace,
+    message_rowid_of,
+)
 from app.llm.errors import LLMError
 from app.llm.types import ChatMessage, ChatRequest, ToolCall, ToolResult, Usage
+from app.memory import commands as memory_commands
 from app.memory import extract as memory_extract
-from app.memory.service import MemoryService, WriteResult, format_block
+from app.memory.service import Hit, MemoryService, WriteResult, format_block
 from app.services import providers as provider_svc
 from app.services import usage as usage_svc
 from app.services.llm_registry import LLMRegistry
@@ -187,6 +199,8 @@ class ChatRunner:
         self.on_saved = on_saved
         self.memory = memory
         self.memory_used: list[str] = []  # ids of memory items put into the prompt
+        # "forget" / "outdated" candidates the owner confirms one by one under the reply
+        self.memory_candidates: dict[str, Any] | None = None
         self.text: list[str] = []
         self.tools_used: list[dict[str, Any]] = []
         self.tool_calls: list[dict[str, Any]] = []
@@ -281,6 +295,8 @@ class ChatRunner:
             "tools": self.tools_used,
             "memory": self.memory_used,
         }
+        if self.memory_candidates is not None:
+            used["memory_candidates"] = self.memory_candidates
         if self.target.fallback_from:
             used["fallback"] = {"from": self.target.fallback_from, "mode": self.target.fallback_mode}
         return used
@@ -314,6 +330,8 @@ class ChatRunner:
 
         flags = json.loads(user_message.used_json or "{}")
         notice = await self._explicit_memory(workspace, user_message.id, user_message.content, flags)
+        if notice is None:
+            notice = await self._memory_command(workspace.id, user_message)
         memory_block = await self._recall(workspace.id, user_message.content)
         if notice:
             memory_block = "\n".join(part for part in (memory_block, notice) if part)
@@ -418,6 +436,88 @@ class ChatRunner:
         what = "" if result.action.startswith("rejected") else f': "{content}"'
         notice = f"The owner asked to remember something{what}. Result: {outcome}."
         return f"<memory_notice>{notice}</memory_notice>"
+
+    async def _previously_used(self, workspace_id: str, user_message: Message) -> list[MemoryItem]:
+        """Memory entries the previous reply in this conversation was given."""
+        assert self.memory is not None
+        used_json = await self.session.scalar(
+            select(Message.used_json)
+            .where(
+                Message.conversation_id == user_message.conversation_id,
+                Message.role == "assistant",
+                MESSAGE_ROWID < message_rowid_of(user_message.id),
+            )
+            .order_by(MESSAGE_ROWID.desc())
+            .limit(1)
+        )
+        ids = json.loads(used_json or "{}").get("memory") or []
+        items = [await self.memory.get(self.session, workspace_id, i) for i in ids]
+        return [i for i in items if i is not None and i.status in ("active", "pending_review")]
+
+    async def _memory_command(self, workspace_id: str, user_message: Message) -> str | None:
+        """ "forget", "what do you remember" and "outdated" (MEMORY_ARCHITECTURE §9)."""
+        text = user_message.content
+        forget, recall, outdated = (
+            memory_commands.forget_request(text),
+            memory_commands.recall_request(text),
+            memory_commands.outdated_request(text),
+        )
+        if forget is None and recall is None and outdated is None:
+            return None
+        if self.memory is None or not self.memory.available:
+            return (
+                "<memory_notice>Long-term memory is locked (its encryption key is missing); "
+                "tell the owner.</memory_notice>"
+            )
+        session, memory = self.session, self.memory
+        statuses = ("active", "pending_review", "outdated")
+        if recall is not None:
+            if recall:
+                items = [
+                    h.item for h in await memory.search(session, workspace_id, recall, limit=15, touch=False)
+                ]
+            else:
+                items = await memory.list_items(
+                    session,
+                    workspace_id,
+                    MemoryItem.status == "active",
+                    order_by=MemoryItem.updated_at.desc(),
+                    limit=20,
+                )
+            listing = format_block([Hit(i, 0.0) for i in items]) if items else "(nothing)"
+            about = f'about "{recall}"' if recall else "in general (latest entries)"
+            return (
+                f"<memory_notice>The owner asks what JARVIS remembers {about}. Answer only from this list, "
+                "giving each entry's kind, date and source; say which are assumptions. If the list is empty, "
+                f"say that nothing is remembered about it.</memory_notice>\n{listing}"
+            )
+        action = "forget" if forget is not None else "outdated"
+        topic = forget if forget is not None else outdated
+        if topic:
+            hits = await memory.search(session, workspace_id, topic, limit=10, touch=False, statuses=statuses)
+            items = [h.item for h in hits]
+        else:
+            items = await self._previously_used(workspace_id, user_message)
+        self.memory_candidates = {
+            "action": action,
+            "query": topic,
+            # ids only: the text stays in the encrypted memory rows, the card reads it through the API
+            "ids": [i.id for i in items],
+        }
+        verb = "forget" if action == "forget" else "mark as outdated"
+        button = "Delete" if action == "forget" else "Mark outdated"
+        if not items:
+            return (
+                f"<memory_notice>The owner asked to {verb} something, but no matching memory entry was "
+                "found: nothing to change. Say so.</memory_notice>"
+            )
+        lines = "\n".join(f"- {i.content}" for i in items)
+        return (
+            f"<memory_notice>The owner asked to {verb}: {topic or 'what the previous reply used'}. "
+            f"{len(items)} matching entries are shown to the owner under this reply, each with a "
+            f"{button} button. NOTHING has been changed yet and nothing changes until the owner presses "
+            f"the button: do not claim otherwise. Entries:\n{lines}</memory_notice>"
+        )
 
     async def _recall(self, workspace_id: str, query: str) -> str | None:
         if self.memory is None:

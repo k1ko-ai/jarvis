@@ -26,6 +26,7 @@ from app.api import (
     chat,
     devices,
     health,
+    memory,
     projects,
     providers,
     secrets,
@@ -40,6 +41,7 @@ from app.core.errors import ApiError, install_error_handlers
 from app.db.engine import check_database, create_engine, create_sessionmaker, upgrade_database
 from app.llm.factory import build_provider
 from app.memory import keys as memory_keys
+from app.memory import manage as memory_manage
 from app.memory.embedder import Embedder, FastEmbedE5
 from app.memory.service import MemoryService
 from app.ops.logging import configure_logging
@@ -83,6 +85,11 @@ async def _prepare_memory(runtime: Runtime) -> None:
     """Load the embedding model and embed items that lack a current vector (re-index)."""
     log = structlog.get_logger("jarvis.memory")
     try:
+        async with runtime.sessionmaker() as session:
+            purged = await memory_manage.purge_deleted(session)
+            await session.commit()
+        if purged:
+            log.info("memory_purged", items=purged)
         async with runtime.sessionmaker() as session:
             embedded = await runtime.memory.reindex(session)
         if embedded:
@@ -228,6 +235,7 @@ def create_app(
         secrets,
         providers,
         chat,
+        memory,
         ws,
     ):
         api.include_router(module.router)

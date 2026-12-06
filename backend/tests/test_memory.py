@@ -141,6 +141,10 @@ def test_parse_candidates_is_strict_about_shape() -> None:
         f"Карта для оплаты {SYNTHETIC_CARD}",
         "password=Synthetic-Pass-9931",
         "Токен Bearer abcDEF123456ghiJKL789",
+        "Пароль от почты: Synthetic-Pass-9931",
+        "мой пин-код: 4821",
+        "Pochta paroli — Sintetik2024",
+        "my email password is Synthetic-Pass-9931",
     ],
 )
 async def test_secrets_are_never_stored(env: Env, text: str) -> None:

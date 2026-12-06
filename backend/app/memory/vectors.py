@@ -11,26 +11,19 @@ memory encrypted at rest, so it is not used (D-15).
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
-from sqlalchemy import select, text
+from sqlalchemy import bindparam, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import now_iso
 from app.db.models import MemoryEmbedding
 from app.memory.crypto import MemoryCipher
 
-_FILTER = """
-  FROM memory_embeddings e JOIN memory_items m ON m.id = e.item_id
- WHERE m.workspace_id = :ws AND e.model = :model AND m.status IN ({statuses})
-   AND (m.valid_until IS NULL OR m.valid_until > :now)
-"""
-
-
-def _status_params(statuses: tuple[str, ...]) -> tuple[str, dict[str, Any]]:
-    names = [f"s{i}" for i in range(len(statuses))]
-    return ", ".join(f":{n}" for n in names), dict(zip(names, statuses, strict=True))
+_SEARCH = text(
+    "SELECT e.item_id, e.vector FROM memory_embeddings e JOIN memory_items m ON m.id = e.item_id "
+    "WHERE m.workspace_id = :ws AND e.model = :model AND m.status IN :statuses "
+    "AND (m.valid_until IS NULL OR m.valid_until > :now)"
+).bindparams(bindparam("statuses", expanding=True))
 
 
 class EncryptedVectorStore:
@@ -79,11 +72,9 @@ class EncryptedVectorStore:
         """(item id, cosine similarity) best first."""
         if not workspace_id:
             raise ValueError("workspace_id is required")
-        placeholders, params = _status_params(statuses)
         rows = (
             await session.execute(
-                text("SELECT e.item_id, e.vector" + _FILTER.format(statuses=placeholders)),
-                {"ws": workspace_id, "model": model, "now": now_iso(), **params},
+                _SEARCH, {"ws": workspace_id, "model": model, "now": now_iso(), "statuses": list(statuses)}
             )
         ).all()
         if not rows:
