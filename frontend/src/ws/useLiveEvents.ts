@@ -6,6 +6,19 @@ import { type LiveEvent, publishLive } from "./liveBus";
 
 const WS_UNAUTHORIZED = 4401;
 
+/**
+ * Queries to refetch for a live event. After a reconnect the events sent while the socket was
+ * down (a reply finishing, a run failing) are lost, so messages and conversations are re-read
+ * from the server: it stays the source of truth (R2-14: Chrome drops every socket, the local one
+ * too, when Wi-Fi goes off).
+ */
+export function invalidationsFor(type: unknown, reconnected: boolean): string[][] {
+  if (type === "system.kill_switch") return [["system"], ["health"]];
+  if (type === "auth.ok") return reconnected ? [["system"], ["health"], ["messages"], ["conversations"]] : [["system"], ["health"]];
+  if (type === "chat.done") return [["providers-status"]];
+  return [];
+}
+
 /** One WebSocket per signed-in tab. Auth is the first message, never the URL. */
 export function useLiveEvents(): void {
   const { state, signOutRevoked, retry } = useAuth();
@@ -19,6 +32,7 @@ export function useLiveEvents(): void {
     let delay = 1000;
     let timer: number | undefined;
     let pingTimer: number | undefined;
+    let opened = false; // a socket was open before: the next auth.ok follows a reconnect
 
     const connect = () => {
       const token = getSessionToken();
@@ -37,11 +51,8 @@ export function useLiveEvents(): void {
         } catch {
           return;
         }
-        if (event.type === "system.kill_switch" || event.type === "auth.ok") {
-          void queryClient.invalidateQueries({ queryKey: ["system"] });
-          void queryClient.invalidateQueries({ queryKey: ["health"] });
-        }
-        if (event.type === "chat.done") void queryClient.invalidateQueries({ queryKey: ["providers-status"] });
+        for (const queryKey of invalidationsFor(event.type, opened)) void queryClient.invalidateQueries({ queryKey });
+        if (event.type === "auth.ok") opened = true;
         if (typeof event.type === "string") publishLive(event);
       };
       socket.onclose = (close) => {

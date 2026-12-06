@@ -38,6 +38,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+const GATEWAY_ERRORS = new Set([502, 503, 504]);
+
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -66,6 +68,9 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   }
   if (!response.ok) {
     const err = (payload as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
+    // The backend always answers errors with a JSON envelope. A bare 502/503/504 comes from something in
+    // between (the dev server's proxy while the backend is stopped): the backend is unreachable (R1-13).
+    if (!err && GATEWAY_ERRORS.has(response.status)) throw new ApiError(0, "network", "Network error");
     const error = new ApiError(response.status, err?.code ?? "internal_error", err?.message ?? response.statusText, err?.details ?? {});
     const sessionGone = response.status === 401 && error.code === "unauthorized";
     if (options.auth !== false && (sessionGone || response.status === 423)) {

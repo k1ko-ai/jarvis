@@ -200,6 +200,44 @@ def test_unassigned_role_is_a_clear_error(app_client: TestClient, me: Device, ws
     assert messages(app_client, me, ws_id, conversation) == []
 
 
+def test_reply_cut_at_length_limit_is_marked_not_saved_as_complete(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    """R2-6 regression: a thinking model can spend the whole output cap before or while writing."""
+    setup_chat(app_client, me, with_backup=False)
+    factory.scripts["primary"] += [
+        FakeTurn(text="", finish_reason="length"),  # the cap was used up by thinking: no text
+        FakeTurn(text="Once upon a time, M", finish_reason="length"),  # cut off mid-word
+        FakeTurn(text="Retry works"),
+    ]
+    conversation = new_conversation(app_client, me, ws_id)
+
+    posted = send(app_client, me, ws_id, conversation, "Write a long story").json()
+    empty = wait_reply(app_client, me, ws_id, conversation, posted["assistant_message_id"])
+    assert (empty["status"], empty["error_code"], empty["content"]) == ("error", "output_truncated", "")
+
+    retry = app_client.post(f"/api/v1/messages/{empty['id']}/retry", headers=ws_headers(me, ws_id))
+    assert retry.status_code == 202, retry.text
+    partial = wait_reply(app_client, me, ws_id, conversation, retry.json()["assistant_message_id"])
+    assert (partial["status"], partial["error_code"]) == ("done", "output_truncated")
+    assert partial["content"] == "Once upon a time, M"
+
+    posted = send(app_client, me, ws_id, conversation, "Hi").json()
+    complete = wait_reply(app_client, me, ws_id, conversation, posted["assistant_message_id"])
+    assert (complete["status"], complete["error_code"]) == ("done", None)
+
+
+def test_default_output_cap_leaves_room_for_thinking(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    setup_chat(app_client, me, with_backup=False)
+    factory.scripts["primary"].append(FakeTurn(text="ok"))
+    conversation = new_conversation(app_client, me, ws_id)
+    posted = send(app_client, me, ws_id, conversation, "Hi").json()
+    wait_reply(app_client, me, ws_id, conversation, posted["assistant_message_id"])
+    assert factory.requests("primary")[-1].max_tokens == 16000
+
+
 def test_provider_error_is_saved_and_retry_works(
     app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
 ) -> None:
