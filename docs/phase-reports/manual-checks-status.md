@@ -51,7 +51,7 @@ Open R2 items:
 | # | Check | Result |
 |---|-------|--------|
 | R1-1 | `setup.ps1`, `dev.ps1`, launch link, DB created | PASS |
-| R1-2 | Open the link, create a PIN; the used link is rejected | PASS (dashboard "отказано" tag fixed, not committed yet) |
+| R1-2 | Open the link, create a PIN; the used link is rejected | PASS (dashboard "отказано" tag fixed) |
 | R1-3 | New link expires after 5+ minutes | PASS |
 | R1-4 | Workspace, project, tasks under "Today" / "Overdue" | PASS |
 | R1-5 | Language/timezone kept after restart | PASS |
@@ -64,7 +64,7 @@ Open R2 items:
 | R1-12 | Secret in Windows Credential Manager, no `.env` with keys | PASS |
 | R1-13 | Backend closed: network error, then "Offline" within 30 s | PASS after fix (dev-proxy 502 shown as "Internal error") |
 
-All R1 checks done. Fixes found during R1 (dashboard "отказано" tag, dev-proxy 502 → network error) are not committed yet.
+All R1 checks done. Fixes found during R1 (dashboard "отказано" tag, dev-proxy 502 → network error) are committed to PR #6 (729336b).
 
 ## Ground rules kept during the checks
 
