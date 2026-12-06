@@ -112,6 +112,7 @@ export default function DashboardPage() {
               {audit.data.items.map((entry) => (
                 <li key={entry.id}>
                   <span className="mini-list__title">{auditLabel(entry.action)}</span>
+                  {entry.decision === "deny" && <span className="tag tag--danger">{t("audit.denied")}</span>}
                   <span className="mini-list__meta mono">{formatDate(entry.ts)}</span>
                 </li>
               ))}

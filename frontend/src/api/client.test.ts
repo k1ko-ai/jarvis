@@ -42,6 +42,13 @@ describe("api client", () => {
     await expect(api("/health")).rejects.toMatchObject({ status: 0, code: "network" });
   });
 
+  it("treats a bare gateway error from the dev proxy as the backend being unreachable", async () => {
+    mockFetch(502, null);
+    await expect(api("/tasks")).rejects.toMatchObject({ status: 0, code: "network" });
+    mockFetch(503, { error: { code: "maintenance", message: "Down" } });
+    await expect(api("/tasks")).rejects.toMatchObject({ status: 503, code: "maintenance" });
+  });
+
   it("notifies the auth layer on a lost session or lock, but not on a wrong PIN", async () => {
     const seen: string[] = [];
     const off = onAuthError((e) => seen.push(e.code));
