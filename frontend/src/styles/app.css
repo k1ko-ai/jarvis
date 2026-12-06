@@ -297,3 +297,10 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .memory-card li { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .memory-card__text { overflow-wrap: anywhere; min-width: 0; flex: 1; }
 .memory-card__done { color: var(--muted); font-size: 13px; }
+
+/* Backups (Phase 3) */
+.banner--ok { background: #3FB68B22; border: 1px solid var(--ok); }
+.banner--warn { background: #F5A62322; border: 1px solid var(--warn); display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.banner--warn p { margin: 0; }
+.backup-item { display: grid; gap: 10px; }
+.backup-folder { overflow-wrap: anywhere; word-break: break-all; }

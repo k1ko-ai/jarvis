@@ -36,6 +36,13 @@ export default function SettingsPage() {
         </div>
         <p className="small muted">{t("ai.intro")}</p>
       </section>
+      <section className="panel">
+        <div className="page__head">
+          <h2>{t("backup.title")}</h2>
+          <Link className="btn btn--small" to="/settings/backup">{t("backup.title")} →</Link>
+        </div>
+        <p className="small muted">{t("backup.intro")}</p>
+      </section>
       <GeneralSection />
       <PinSection />
       <SecuritySection />

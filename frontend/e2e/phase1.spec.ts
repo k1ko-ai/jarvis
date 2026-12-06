@@ -330,6 +330,10 @@ test("Phase 2 entry points open AI providers (no provider yet)", async () => {
   await go("Настройки", "Настройки");
   await cov.click(page.getByRole("link", { name: "AI-провайдеры →" }));
   await expect(heading()).toHaveText("AI-провайдеры");
+  // Phase 3: backups have their own screen under Settings
+  await go("Настройки", "Настройки");
+  await cov.click(page.getByRole("link", { name: "Резервные копии →" }));
+  await expect(heading()).toHaveText("Резервные копии");
 });
 
 test("layout: touch targets ≥ 44 px and no horizontal scroll on every screen", async () => {

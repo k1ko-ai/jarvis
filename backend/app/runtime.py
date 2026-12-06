@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -42,6 +44,9 @@ class Runtime:
     # conversation id → run id of its in-flight reply (one reply at a time per conversation)
     active_conversations: dict[str, str] = field(default_factory=dict)
     memory: MemoryService = field(init=False)
+    # Phase 3 backups: one backup at a time; what happened to a restore at this start
+    backup_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    restore_state: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         self.launch_codes = LaunchCodes(self.settings.launch_code_ttl_s, self.clock)

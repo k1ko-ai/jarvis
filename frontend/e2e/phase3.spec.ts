@@ -11,6 +11,8 @@ import { Coverage, NEW_PIN, PIN, expectNoHorizontalScroll, expectTargetsAtLeast4
 test.describe.configure({ mode: "serial" });
 
 let page: Page;
+let pin = PIN; // the suite logs in with the PIN Phase 1 left
+const BACKUP_PASSWORD = "synthetic-e2e-backup-pass"; // test value, test backend only
 const cov = new Coverage();
 const heading = () => page.getByRole("heading", { level: 1 });
 const modal = () => page.getByRole("dialog");
@@ -64,6 +66,7 @@ test("pairs a device", async ({}, info) => {
     await cov.click(page.getByRole("button", { name: "Задать PIN" }));
   } else {
     await pins.fill(NEW_PIN);
+    pin = NEW_PIN;
     await cov.click(page.getByRole("button", { name: "Войти" }));
   }
   await expect(heading()).toContainText(/Добр/);
@@ -223,6 +226,60 @@ test("the dashboard widget counts active entries", async () => {
   await expect(heading()).toHaveText("Память");
 });
 
+async function openBackup() {
+  await cov.click(nav("Настройки"));
+  await cov.click(page.getByRole("link", { name: "Резервные копии →" }));
+  await expect(heading()).toHaveText("Резервные копии");
+}
+
+test("backup: no copies until the password is set; the password is write-only", async () => {
+  await openBackup();
+  await expect(page.getByText(/Пароль не задан/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Создать копию сейчас" })).toBeDisabled();
+  await page.getByLabel("Новый пароль").fill(BACKUP_PASSWORD);
+  await page.getByLabel("Повторите пароль").fill("another-password-x");
+  await expect(page.getByText("Пароли не совпадают")).toBeVisible();
+  await page.getByLabel("Повторите пароль").fill(BACKUP_PASSWORD);
+  await page.getByLabel("PIN").fill(pin);
+  await cov.click(page.getByRole("button", { name: "Сохранить пароль" }));
+  await expect(toast("Пароль резервных копий сохранён")).toBeVisible();
+  await expect(page.getByText(/Пароль задан/)).toBeVisible();
+  await expect(page.getByLabel("Новый пароль")).toHaveCount(0);
+  await cov.click(page.getByRole("button", { name: "Сменить пароль" }));
+  await expect(page.getByLabel("Новый пароль")).toHaveValue("");
+  await cov.click(page.getByRole("button", { name: "Отмена" }));
+});
+
+test("backup: create, check, restore needs the PIN and can be cancelled", async () => {
+  await cov.click(page.getByRole("button", { name: "Создать копию сейчас" }));
+  await expect(toast("Копия создана и проверена")).toBeVisible();
+  const copy = page.locator(".backup-item").first();
+  await expect(copy.getByText("вручную")).toBeVisible();
+  await expect(copy.getByText("✅ проверена")).toBeVisible();
+  await cov.click(copy.getByRole("button", { name: "Проверить" }));
+  await expect(toast("Копия проверена: она цела")).toBeVisible();
+
+  await cov.click(copy.getByRole("button", { name: "Восстановить" }));
+  await modal().getByLabel("PIN").fill("000000");
+  await cov.click(modal().getByRole("button", { name: "Восстановить при следующем запуске" }));
+  await expect(modal().getByRole("alert")).toContainText("Неверный PIN");
+  await modal().getByLabel("PIN").fill(pin);
+  await cov.click(modal().getByRole("button", { name: "Восстановить при следующем запуске" }));
+  await expect(toast("Восстановление подготовлено")).toBeVisible();
+  await expect(page.getByText(/выполнится при перезапуске JARVIS/)).toBeVisible();
+  await cov.click(page.getByRole("button", { name: "Отменить восстановление" }));
+  await expect(toast("Восстановление отменено")).toBeVisible();
+  await expect(page.getByText(/выполнится при перезапуске JARVIS/)).toHaveCount(0);
+  await cov.click(page.getByRole("link", { name: "← Настройки" }));
+  await expect(heading()).toHaveText("Настройки");
+  await openBackup();
+});
+
+test("layout: touch targets ≥ 44 px and no horizontal scroll on the Backup screen", async () => {
+  await expectTargetsAtLeast44px(page);
+  await expectNoHorizontalScroll(page);
+});
+
 test("layout: touch targets ≥ 44 px and no horizontal scroll on the Memory screen", async () => {
   await openMemory();
   await expectTargetsAtLeast44px(page);
@@ -240,5 +297,7 @@ test("every visible button, link and select on the Memory screen was exercised",
     await cov.click(tab(name));
     missing.push(...(await cov.unexercised(page)).map((n) => `memory/${name}: ${n}`));
   }
+  await openBackup();
+  missing.push(...(await cov.unexercised(page)).map((n) => `backup: ${n}`));
   expect(missing).toEqual([]);
 });

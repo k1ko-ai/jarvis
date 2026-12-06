@@ -15,6 +15,9 @@ from app.core.errors import ApiError
 class RunRegistry:
     def __init__(self) -> None:
         self._runs: dict[str, asyncio.Task[Any]] = {}
+        # Runs whose reply is saved and that only do follow-up work (summary, memory): no longer
+        # cancellable by id, but still cancelled by Emergency Stop and awaited at shutdown.
+        self._finished: set[str] = set()
         self.blocked = False
 
     def start(self, run_id: str, coroutine: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
@@ -23,19 +26,28 @@ class RunRegistry:
             raise ApiError(409, "kill_switch_active", "Emergency Stop is active; new runs are blocked")
         task = asyncio.create_task(coroutine)
         self._runs[run_id] = task
-        task.add_done_callback(lambda _t: self._runs.pop(run_id, None))
+        task.add_done_callback(lambda _t: self._forget(run_id))
         return task
+
+    def _forget(self, run_id: str) -> None:
+        self._runs.pop(run_id, None)
+        self._finished.discard(run_id)
+
+    def finished(self, run_id: str) -> None:
+        """The reply of this run is saved: from now on it is not "running" for the owner."""
+        if run_id in self._runs:
+            self._finished.add(run_id)
 
     def cancel(self, run_id: str) -> bool:
         task = self._runs.get(run_id)
-        if task is None or task.done():
+        if task is None or task.done() or run_id in self._finished:
             return False
         task.cancel()
         return True
 
     def is_running(self, run_id: str) -> bool:
         task = self._runs.get(run_id)
-        return task is not None and not task.done()
+        return task is not None and not task.done() and run_id not in self._finished
 
     def cancel_all(self) -> int:
         tasks = list(self._runs.values())

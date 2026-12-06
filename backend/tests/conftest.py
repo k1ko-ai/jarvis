@@ -62,6 +62,7 @@ def make_settings(data_dir: Path, **overrides: object) -> Settings:
         "allowed_hosts": ["testserver", "127.0.0.1:*"],
         "secret_backend": "memory",
         "llm_check_interval_s": 0,
+        "backup_check_interval_s": 0,
         "memory_embedder": "off",  # memory tests inject a deterministic embedder
     }
     values.update(overrides)

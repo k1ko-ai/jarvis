@@ -222,6 +222,7 @@ async def _execute(runtime: Runtime, spec: RunSpec) -> None:
             replied = reply is not None and reply.status == "done"
     finally:
         runtime.active_conversations.pop(spec.conversation_id, None)
+        runtime.runs.finished(spec.run_id)
     if completed and not runtime.runs.blocked:
         try:
             async with runtime.sessionmaker() as session:
