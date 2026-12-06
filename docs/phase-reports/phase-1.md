@@ -124,6 +124,16 @@ The e2e suite found and drove fixes for three real defects:
 | R1-12 | `PUT /api/v1/secrets/test.key` (or wait for Phase 2's UI), then Windows Credential Manager | Entry `jarvis` / `test.key` present; no `.env` with keys |
 | R1-13 | Close the backend window while the UI is open, then press a button (e.g. create a task) | Toast "Ошибка сети: backend недоступен"; the UI keeps working; within 30 s the status shows "Нет связи" |
 
+### Results (recorded as reported)
+
+| # | Result | Date | Evidence |
+|---|--------|------|----------|
+| R1-1 | PASS | 2026-12-06 | `.jarvis-data\jarvis.db` exists; backend running (checked by Claude) |
+| R1-2 | PARTIAL | 2026-12-06 | PIN created and sign-in works (owner). Re-opening the used link: pending |
+| R1-10 | PASS | 2026-12-06 | `netstat`: only `127.0.0.1:8000` listening (checked by Claude) |
+
+Other checks: pending.
+
 ## 10. Next phase recommendation
 
 1. The owner runs R1-1…R1-13 and records the results here.

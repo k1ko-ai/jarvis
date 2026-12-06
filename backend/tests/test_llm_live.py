@@ -8,7 +8,11 @@ and a model is named for it: model ids are never hardcoded (Phase 2 spec).
     $env:JARVIS_LIVE_MODEL_OPENAI = '<model id from the Test button list>'
     .\\backend\\.venv\\Scripts\\python.exe -m pytest backend\\tests\\test_llm_live.py -v -o addopts=""
 
-Each call asks for a one-word reply with max_tokens=16, so a run costs a fraction of a cent.
+If the provider was added in Settings under another id (e.g. ``k1ko-claude``), name it with
+``$env:JARVIS_LIVE_PROVIDER_ANTHROPIC = 'k1ko-claude'``: the key is stored under that id.
+
+Each call asks for a one-word reply. The cap is 2048 tokens because thinking models spend
+output tokens before the text; with a short prompt a run still costs a fraction of a cent.
 The key is read from the SecretStore and never printed; assertions check it does not
 appear in any output text.
 """
@@ -36,10 +40,13 @@ def _key_and_model(kind: str) -> tuple[str, str]:
     model = os.environ.get(f"JARVIS_LIVE_MODEL_{kind.upper()}", "").strip()
     if not model:
         pytest.skip(f"JARVIS_LIVE_MODEL_{kind.upper()} is not set")
+    # The key is stored under the provider's id: the kind by default, or the id the owner chose in
+    # Settings → AI-провайдеры (e.g. JARVIS_LIVE_PROVIDER_ANTHROPIC=k1ko-claude).
+    provider_id = os.environ.get(f"JARVIS_LIVE_PROVIDER_{kind.upper()}", "").strip() or kind
     store = create_secret_store(load_settings().secret_backend, get_platform().default_secret_backend)
-    key = store.get(secret_name(kind))
+    key = store.get(secret_name(provider_id))
     if not key:
-        pytest.skip(f"no key stored as {secret_name(kind)}")
+        pytest.skip(f"no key stored as {secret_name(provider_id)}")
     return key, model
 
 
@@ -55,7 +62,9 @@ async def test_live_models_and_streaming(kind: str) -> None:
         request = ChatRequest(
             model=model,
             messages=(ChatMessage.user("Reply with exactly one word: pong"),),
-            max_tokens=16,
+            # Thinking models (Claude Sonnet 5.5, GPT-5) spend output tokens before the text: a tiny
+            # cap returns no text at all (R2-6). Only generated tokens are billed.
+            max_tokens=2048,
         )
         text = ""
         usage = None
