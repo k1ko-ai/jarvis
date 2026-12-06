@@ -60,6 +60,7 @@ def main() -> None:
     settings = Settings(
         env="test", port=port, data_dir=data_dir, frontend_dist=REPO / "frontend" / "dist",
         secret_backend="memory", log_level="WARNING",
+        memory_embedder="off",  # no model download in browser tests: memory uses full-text search
     )
     app = create_app(
         settings, secret_store=MemorySecretStore(), print_launch_link=False, provider_factory=fake_factory

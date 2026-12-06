@@ -292,10 +292,21 @@ CREATE TABLE memory_items (
 CREATE INDEX ix_mem_scope ON memory_items(workspace_id, status, type, category);
 CREATE INDEX ix_mem_subject ON memory_items(workspace_id, subject);
 
-CREATE VIRTUAL TABLE memory_fts USING fts5(content, item_id UNINDEXED, tokenize='unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE memory_fts USING fts5(tokens, item_id UNINDEXED, tokenize='ascii');  -- D-15: blind tokens
 
--- sqlite-vec (размерность задаётся моделью; пример 1536)
-CREATE VIRTUAL TABLE memory_vec USING vec0(item_id TEXT PRIMARY KEY, embedding float[1536]);
+-- Реализовано (миграция 0003, D-14, D-15). Память хранится зашифрованной:
+--   memory_items.content и subject — шифртекст AES-256-GCM "v1:<base64>", привязанный к id записи;
+--   memory_fts(tokens, item_id) — «слепой» индекс: HMAC-токены основ слов, а не слова;
+--   memory_embeddings.vector — nonce + шифртекст float32[dim]; поиск — numpy после расшифровки.
+-- Ключ — в SecretStore (memory.key), в базе его нет. Виртуальная таблица vec0 не используется.
+CREATE TABLE memory_embeddings (
+  item_id TEXT PRIMARY KEY REFERENCES memory_items(id) ON DELETE CASCADE,
+  model TEXT NOT NULL,              -- модель эмбеддингов; другая модель → переиндексация
+  dim INTEGER NOT NULL,             -- 384 для multilingual-e5-small
+  vector BLOB NOT NULL,             -- nonce + AES-256-GCM(float32[dim])
+  created_at TEXT NOT NULL
+);
+-- memory_fts ведёт приложение в той же транзакции; триггер удаляет токены при удалении записи.
 
 -- feedback_events создаётся в Phase 2 (§3, D-07/D-10)
 ```

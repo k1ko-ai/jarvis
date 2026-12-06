@@ -12,6 +12,7 @@ from app.chat.fallback import FallbackBroker
 from app.config import Settings
 from app.core.runs import RunRegistry
 from app.llm.factory import build_provider
+from app.memory.service import MemoryService
 from app.platform.secrets import SecretStore
 from app.security.auth import Clock, LaunchCodes, PinThrottle, SessionStore
 from app.services.llm_registry import LLMRegistry, ProviderFactory
@@ -40,6 +41,7 @@ class Runtime:
     started: float = field(default_factory=time.monotonic)
     # conversation id → run id of its in-flight reply (one reply at a time per conversation)
     active_conversations: dict[str, str] = field(default_factory=dict)
+    memory: MemoryService = field(init=False)
 
     def __post_init__(self) -> None:
         self.launch_codes = LaunchCodes(self.settings.launch_code_ttl_s, self.clock)
@@ -48,3 +50,5 @@ class Runtime:
         self.llm = LLMRegistry(self.secrets, self.provider_factory)
         self.fallback = FallbackBroker(self.hub)
         self.uploads = UploadStore(self.settings.data_dir)
+        # Replaced in the app lifespan once the vector store and embedder are known.
+        self.memory = MemoryService(None, None, self.llm, lock_reason="starting")

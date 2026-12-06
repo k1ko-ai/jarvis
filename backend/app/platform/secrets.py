@@ -24,6 +24,12 @@ _INDEX_KEY = "__index__"
 SECRET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 
 
+# Managed by JARVIS itself, never through the generic secrets API: overwriting or deleting the
+# memory key would make the encrypted memory unreadable for good (D-15); the backup password
+# has its own endpoint (D-16).
+RESERVED_NAMES = frozenset({"memory.key", "backup.password"})
+
+
 def validate_name(name: str) -> str:
     if not SECRET_NAME_RE.fullmatch(name):
         raise ApiError(422, "validation_error", "Secret name must match [a-z0-9][a-z0-9_.-]{0,63}")

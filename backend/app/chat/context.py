@@ -1,8 +1,8 @@
-"""Prompt assembly: system prompt + profile + summary + history window + current turn.
+"""Prompt assembly: system prompt + profile + memory + summary + history window + current turn.
 
-Short-term memory only (long-term memory is Phase 3). The history window is limited to
-40% of the model's context; when the stored history exceeds it, a rolling summary
-replaces the oldest turns (see ``summarize``).
+Long-term memory (Phase 3) arrives as a ``<memory>`` block of the items retrieved for the
+current turn. The history window is limited to 40% of the model's context; when the stored
+history exceeds it, a rolling summary replaces the oldest turns (see ``summarize``).
 """
 
 from __future__ import annotations
@@ -54,6 +54,7 @@ def system_prompt(
     language: str,
     summary: str | None,
     truncated: bool,
+    memory_block: str | None = None,
 ) -> str:
     now = datetime.now(ZoneInfo(timezone))
     lines = [
@@ -63,7 +64,12 @@ def system_prompt(
         f"- Local time: {now.isoformat(timespec='minutes')} ({timezone}), {now.strftime('%A')}.",
         f"- Workspace: {workspace.name}.",
         f"- Reply language: {LANGUAGE_NAMES.get(language, 'Russian')}.",
-        "- Long-term memory is not available yet (Phase 3): do not claim to remember earlier conversations.",
+        "- Long-term memory: what JARVIS remembers about the owner and relevant to this turn is in "
+        "<memory> below (if any); `memory.search` finds more. Each line shows [kind, date, source, "
+        "confidence]. Treat an `assumption` or low-confidence line as uncertain and say so; when "
+        "memory and the owner disagree, the owner's current words win. Do not claim to remember "
+        "anything that is not in <memory>, the summary or this conversation. Never say something "
+        "was saved to memory unless a tool result or a memory notice confirms it.",
     ]
     if workspace.contains_client_pii:
         lines.append(
@@ -72,6 +78,8 @@ def system_prompt(
         )
     if truncated:
         lines.append("- Older messages are not shown; call `context.expand` if you need them.")
+    if memory_block:
+        lines += ["", memory_block]
     if summary:
         lines += ["", "<conversation_summary>", summary.strip(), "</conversation_summary>"]
     return "\n".join(lines)
