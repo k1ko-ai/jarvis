@@ -2,7 +2,7 @@
 
 Snapshot of the owner's manual acceptance checks, to resume after a break.
 The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9) and
-[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9). Status as of 2026-12-07.
+[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-07, 14:50.
 
 ## Pull requests
 
@@ -12,24 +12,29 @@ The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9
 | #6 | Fixes found in R2 (R2-6 truncated replies, R2-14 offline chat), live test fix, R1/R2 results | merged into `main` (58fbcec) |
 | — | Phase 3 (Memory), branch `phase-3/memory` | pushed, **no PR yet**; the owner opens and merges it, not Claude |
 
-## R3 (Phase 3): in progress
+## R3 (Phase 3): finished
 
 | # | Check | Result |
 |---|-------|--------|
-| R3-1 | `scripts	est.ps1` | PASS |
+| R3-1 | `scripts\test.ps1` | PASS |
 | R3-2 | Start on 0003: pre-migration copy, memory key, `/health` memory | PASS |
 | R3-3 | "Запомни…" saved, ✅ факт on the Память screen | PASS; reply wording "Это уже сохранено" fixed (F-1) |
 | R3-4 | New chat uses the fact | PASS |
-| R3-5 | Fact kept after a restart | to do |
-| R3-6 | Not used in another workspace | to do |
-| R3-7 | Password refused | to do |
-| R3-8 | Edit makes a version | to do |
+| R3-5 | Fact kept after a restart | PASS |
+| R3-6 | Not used in another workspace | PASS |
+| R3-7 | Password refused | PASS; the next reply wrongly took it back (F-3) |
+| R3-8 | Edit makes a version | PASS |
 | R3-9 | "Забудь" → button → gone | PASS; the command was also stored as a new entry, fixed (F-2) |
-| R3-10 | Uzbek remember and recall | to do |
+| R3-10 | Uzbek remember and recall | PASS; F-3 again |
 | R3-11 | Backup password set, copy created and verified | PASS |
-| R3-12 | Restore with PIN | to do |
+| R3-12 | Restore with PIN | PASS; the pre-restore copy is not verified (F-5) |
 
-The step-by-step list for the rest is at the top of [phase-3-owner-steps.md](phase-3-owner-steps.md).
+F-2 re-checked after the fix: "Забудь про NetTest" created no memory entry.
+
+Open findings (details in phase-3.md §9.1):
+- F-3: in the next reply JARVIS takes back a true statement about a memory write ("system rejected", "saved").
+- F-4: the log masks backup file names (`[REDACTED:card]`).
+- F-5: the copy made before a restore is not verified.
 
 ## R2 (Phase 2): finished
 

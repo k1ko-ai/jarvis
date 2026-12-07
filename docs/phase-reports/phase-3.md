@@ -1,7 +1,7 @@
 # Phase 3 report — JARVIS 2.0 (Memory)
 
 Date: 2026-12-07 · Branch: `phase-3/memory` (commits `b807265`, `4356ad8`, `4549c66`) · Implemented by Claude on the owner's Zenbook (Windows 11), overnight, as the owner asked
-Status: **automated acceptance complete except criterion 5 (needs a live `fast` model). Owner checks: R3-1…R3-4, R3-9, R3-11 PASS; two findings fixed (§9.1); R3-5…R3-8, R3-10, R3-12 to do**
+Status: **automated acceptance complete except criterion 5 (needs a live `fast` model). Owner checks R3-1…R3-12 all PASS (2026-12-07). Findings F-1, F-2 fixed and re-checked; F-3…F-5 open (§9.1)**
 
 ## 1. Summary
 
@@ -195,7 +195,7 @@ Use synthetic data only (CG-1). The Russian step-by-step version is in `phase-3-
 | R3-11 | Settings → Резервные копии: set **your own** backup password (≥ 12 characters) with the PIN; write it down separately; "Создать копию сейчас" | "Копия создана и проверена"; the file is in `.jarvis-data\backups` |
 | R3-12 | "Восстановить" on that copy with the PIN → restart the backend | Data as at the backup; Emergency Stop is on; a "перед восстановлением" copy is listed; Resume with the PIN |
 
-### 9.1 Results so far (owner, 2026-12-07, 04:39–05:40 local time)
+### 9.1 Results (owner, 2026-12-07, 04:39–05:40 and 14:12–14:49 local time)
 
 Evidence: the owner's photos of the screen, and a read-only look at `.jarvis-data` (no row was changed).
 
@@ -207,7 +207,13 @@ Evidence: the owner's photos of the screen, and a read-only look at `.jarvis-dat
 | R3-4 | PASS | New chat: "Вы делаете отчёты для Альфы в Excel"; the reply's `used.memory` holds that entry |
 | R3-9 | PASS, with finding F-2 | The card listed the entry and changed nothing until "Удалить" was pressed; after it the entry is `deleted` and has no vector |
 | R3-11 | PASS | `jarvis-20261206-234119-manual.jbak`, status `verified: true` |
-| R3-5…R3-8, R3-10, R3-12 | not run yet | The fact was deleted in R3-9, so R3-5 starts with a new "Запомни" |
+| R3-5 | PASS | After the F-1/F-2 fixes and a backend restart (14:18), a new "Запомни" in Тест-R1 was answered "Запомнил: … Эта запись сохранена в долговременной памяти" (F-1 re-checked); after another restart a new chat answered "в Excel", `used.memory` = that entry |
+| R3-6 | PASS | Workspace Personal: "не знаю"; the reply called `memory.search` three times and got nothing; `used.memory` = [] |
+| R3-7 | PASS, with finding F-3 | "Запомни: пароль от почты: Test-12345" refused as a secret; no memory row; the string is in neither `jarvis.log` nor the backend output |
+| R3-8 | PASS | Edited on the Память screen: new version 14:32 "…в Excel и Google Таблицах" marked текущая, old version 14:17 listed under Версии; the old row is `superseded` and linked |
+| R3-10 | PASS, with finding F-3 | "Eslab qol: ofis internetini NetTest beradi" saved; "Ofisga internetni kim beradi?" answered NetTest from that entry |
+| F-2 re-check | PASS | "Забудь про NetTest": card listed the entry, nothing changed, no new memory row after 30 s (the `fast` role is assigned) |
+| R3-12 | PASS, with finding F-5 | New copy 14:43 (verified); a test entry added after it; restore staged 14:44, applied at the restart 14:46. After it: Emergency Stop on, the test entry gone, NetTest and the Excel entry present, copy "перед восстановлением" listed; the owner resumed with the PIN at 14:49 |
 
 Findings, both fixed on this branch after the checks:
 
@@ -216,9 +222,16 @@ Findings, both fixed on this branch after the checks:
 - After the fix, `scripts\test.ps1`: backend pytest 442 passed, 6 skipped (live tests); ruff, mypy clean; vitest 22 passed; Playwright 108 passed; `ALL TESTS PASSED`.
 - Implicit entries stated plainly still get confidence 1.0 and become `active`, as designed (D-16). The fix is that commands are no longer mined, not a lower confidence.
 
+Findings still open after the checks:
+
+- **F-3 (defect, honesty of replies).** In the reply after a memory write, the model "corrects" a true statement it made one turn earlier. After R3-7 it wrote that its claim "the system rejected the password" was wrong and that it had decided itself; after R3-10 it wrote that "saved just now" was not confirmed. Both earlier statements were true. Cause: the `<memory_notice>` with the write outcome is in the system prompt of that one turn only; the next turn sees neither the notice nor a tool call, so the model concludes it made the outcome up. Seen twice (ru, uz).
+- **F-4 (minor, logs).** Redaction masks backup file names in the log: `jarvis-20261207-094313-manual.jbak` is logged as `jarvis-[REDACTED:card]-manual.jbak` (the date-time digits pass the card check) and the pre-restore name as `[REDACTED:secret].jbak`. Same over-masking as the request paths with ids in Phase 2.
+- **F-5 (defect, backups).** The copy "перед восстановлением" (`jarvis-20261207-094603-pre_restore.jbak`) is listed as "не проверялась": no status file is written for it, although §1 says every backup is checked right after it is written. It can be checked by hand with "Проверить".
+- Usage notes from the session, not defects: the owner twice typed an edit into the chat instead of the Память screen (a plain statement there is proposed for review, or not saved); in 14:34 the active entry was deleted instead of the pending duplicate, then the duplicate was confirmed. `dev.ps1` started a backend that stopped after ~15 s ("Shutting down" in the log, cause not found); the backend was then started directly, without a console window.
+
 ## 10. Next phase recommendation
 
-1. The owner restarts the backend, so it runs the F-1/F-2 fixes, and runs the remaining checks R3-5…R3-8, R3-10, R3-12 (step-by-step in `phase-3-owner-steps.md`).
+1. Fix F-3, F-4, F-5 on this branch, with tests (the owner agreed on 2026-12-07).
 2. The owner checks CI on GitHub and opens the PR `phase-3/memory` → `main` when satisfied. Claude does not merge.
 3. Optional, with the owner's go-ahead, because it costs API money: a live run of acceptance 5 with the `fast` role (100-message synthetic dialogue).
 4. Next by D-07: **3M** (phone access and offline cache), then **3W** (web search lite), then **3L** (learning from ratings).
