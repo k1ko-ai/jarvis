@@ -92,6 +92,14 @@ _RULES: tuple[tuple[re.Pattern[str], _Replacement], ...] = (
     (re.compile(r"(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_=-]{32,}"), _replace_high_entropy),
 )
 
+# JARVIS's own backup file names (app/ops/backup.py) are logged on purpose. Their date-time digits
+# pass the card check and the whole name looks like a high-entropy token, so they are kept as
+# they are. The shape carries only digits and a fixed word: it cannot hide a secret.
+_SAFE_NAMES = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:jarvis-\d{8}-\d{6}-(?:daily|manual|pre_restore)\.jbak(?:\.status\.json)?"
+    r"|pre-migration-\d{8}-\d{6}-[0-9a-z_]{1,64}\.db)(?![A-Za-z0-9_-])"
+)
+
 _SENSITIVE_KEYS = frozenset(
     {
         "password",
@@ -125,6 +133,16 @@ def is_sensitive_key(key: object) -> bool:
 
 def redact_text(text: str) -> str:
     """Return ``text`` with every recognised value replaced by a typed marker."""
+    parts: list[str] = []
+    start = 0
+    for safe in _SAFE_NAMES.finditer(text):
+        parts += [_apply_rules(text[start : safe.start()]), safe.group(0)]
+        start = safe.end()
+    parts.append(_apply_rules(text[start:]))
+    return "".join(parts)
+
+
+def _apply_rules(text: str) -> str:
     result = text
     for pattern, replacement in _RULES:
         result = pattern.sub(replacement, result)

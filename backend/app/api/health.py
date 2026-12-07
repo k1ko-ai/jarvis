@@ -22,4 +22,5 @@ def health(request: Request) -> dict[str, object]:
         "db": "ok" if database_ok else "unavailable",
         "kill_switch": bool(runtime and runtime.kill_switch_active),
         "uptime_s": int(time.monotonic() - runtime.started) if runtime else 0,
+        "memory": runtime.memory.status() if runtime else None,
     }

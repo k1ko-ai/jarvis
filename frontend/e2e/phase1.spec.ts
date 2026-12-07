@@ -64,12 +64,13 @@ test("a reload keeps the device but asks for the PIN again", async () => {
   await expect(heading()).toContainText(/Добр/);
 });
 
-test("only the Phase 1–2 sections are shown and each opens", async () => {
+test("only the Phase 1–3 sections are shown and each opens", async () => {
   const links = page.getByRole("navigation").getByRole("link");
-  await expect(links).toHaveText([/Главная/, /AI-чат/, /Задачи/, /Проекты/, /Журнал/, /Настройки/]);
+  await expect(links).toHaveText([/Главная/, /AI-чат/, /Задачи/, /Проекты/, /Память/, /Журнал/, /Настройки/]);
   await go("AI-чат", "AI-чат");
   await go("Задачи", "Задачи");
   await go("Проекты", "Проекты");
+  await go("Память", "Память");
   await go("Журнал", "Журнал");
   await go("Настройки", "Настройки");
   await go("Главная", /Добр/);
@@ -329,6 +330,10 @@ test("Phase 2 entry points open AI providers (no provider yet)", async () => {
   await go("Настройки", "Настройки");
   await cov.click(page.getByRole("link", { name: "AI-провайдеры →" }));
   await expect(heading()).toHaveText("AI-провайдеры");
+  // Phase 3: backups have their own screen under Settings
+  await go("Настройки", "Настройки");
+  await cov.click(page.getByRole("link", { name: "Резервные копии →" }));
+  await expect(heading()).toHaveText("Резервные копии");
 });
 
 test("layout: touch targets ≥ 44 px and no horizontal scroll on every screen", async () => {

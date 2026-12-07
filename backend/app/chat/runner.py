@@ -31,9 +31,23 @@ from app.chat.fallback import FallbackBroker
 from app.chat.tools import ToolContext, run_tool, tools_for
 from app.core.clock import now_iso
 from app.core.errors import ApiError
-from app.db.models import AgentProfile, Conversation, Message, ModelRole, Provider, Upload, Workspace
+from app.db.models import (
+    MESSAGE_ROWID,
+    AgentProfile,
+    Conversation,
+    MemoryItem,
+    Message,
+    ModelRole,
+    Provider,
+    Upload,
+    Workspace,
+    message_rowid_of,
+)
 from app.llm.errors import LLMError
 from app.llm.types import ChatMessage, ChatRequest, ToolCall, ToolResult, Usage
+from app.memory import commands as memory_commands
+from app.memory import extract as memory_extract
+from app.memory.service import Hit, MemoryService, WriteResult, format_block
 from app.services import providers as provider_svc
 from app.services import usage as usage_svc
 from app.services.llm_registry import LLMRegistry
@@ -78,6 +92,20 @@ class RunSpec:
     assistant_message_id: str
     language: str
     has_images: bool
+
+
+def memory_event(result: WriteResult) -> dict[str, Any]:
+    item = result.item
+    assert item is not None
+    return {
+        "id": item.id,
+        "workspace_id": item.workspace_id,
+        "content": item.content,
+        "kind": item.kind,
+        "status": item.status,
+        "source_type": item.source_type,
+        "action": result.action,
+    }
 
 
 class RunFailed(Exception):
@@ -158,6 +186,7 @@ class ChatRunner:
         store: Any,
         spec: RunSpec,
         on_saved: Callable[[], object] | None = None,
+        memory: MemoryService | None = None,
     ) -> None:
         self.session = session
         self.registry = registry
@@ -168,6 +197,10 @@ class ChatRunner:
         # Called once the reply is saved, before chat.done: the conversation is free again
         # by the time the client hears the reply finished.
         self.on_saved = on_saved
+        self.memory = memory
+        self.memory_used: list[str] = []  # ids of memory items put into the prompt
+        # "forget" / "outdated" candidates the owner confirms one by one under the reply
+        self.memory_candidates: dict[str, Any] | None = None
         self.text: list[str] = []
         self.tools_used: list[dict[str, Any]] = []
         self.tool_calls: list[dict[str, Any]] = []
@@ -260,7 +293,10 @@ class ChatRunner:
             "model": self.target.model,
             "role": self.target.role,
             "tools": self.tools_used,
+            "memory": self.memory_used,
         }
+        if self.memory_candidates is not None:
+            used["memory_candidates"] = self.memory_candidates
         if self.target.fallback_from:
             used["fallback"] = {"from": self.target.fallback_from, "mode": self.target.fallback_mode}
         return used
@@ -292,15 +328,38 @@ class ChatRunner:
         enforce = bool(json.loads(user_message.used_json or "{}").get("cg1_enforced"))
         blocks, images, _ = ctx_builder.load_attachments(self.store, uploads, enforce)
 
+        flags = json.loads(user_message.used_json or "{}")
+        notice = await self._explicit_memory(workspace, user_message, flags)
+        if notice is None:
+            notice = await self._memory_command(workspace.id, user_message)
+        memory_block = await self._recall(workspace.id, user_message.content)
+        if notice:
+            memory_block = "\n".join(part for part in (memory_block, notice) if part)
+
         window = int(ctx_builder.context_tokens(target.params) * ctx_builder.HISTORY_SHARE)
         past, truncated, _total = await ctx_builder.history(session, conversation, user_message.id, window)
         turn_text = user_message.content + ("\n\n" + "\n\n".join(blocks) if blocks else "")
         messages: list[ChatMessage] = [*past, ChatMessage.user(turn_text, tuple(images))]
         system = ctx_builder.system_prompt(
-            agent, workspace, owner.timezone, self.spec.language, conversation.summary, truncated
+            agent,
+            workspace,
+            owner.timezone,
+            self.spec.language,
+            conversation.summary,
+            truncated,
+            memory_block,
         )
         tools = tools_for(json.loads(agent.allowed_tools_json), agent.max_level)
-        tool_ctx = ToolContext(session, workspace.id, conversation.id, owner.timezone, user_message.content)
+        tool_ctx = ToolContext(
+            session,
+            workspace.id,
+            conversation.id,
+            owner.timezone,
+            user_message.content,
+            memory=self.memory,
+            workspace=workspace,
+            on_memory_written=self._memory_written,
+        )
 
         for _round in range(MAX_TOOL_ROUNDS + 1):
             request = ChatRequest(
@@ -332,6 +391,157 @@ class ChatRunner:
                     }
                 )
                 messages.append(ChatMessage.tool(ToolResult(call.id, call.name, result, is_error)))
+
+    # ------------------------------------------------------------ memory
+
+    async def _memory_written(self, result: WriteResult) -> None:
+        if result.item is not None and result.action in ("created", "pending_review", "superseded"):
+            await self.hub.broadcast({"type": "memory.written", "item": memory_event(result)})
+
+    async def _explicit_memory(
+        self, workspace: Workspace, user_message: Message, flags: dict[str, Any]
+    ) -> str | None:
+        """An explicit "remember …" is written before the reply, so the reply can say what happened.
+
+        The outcome is also kept on the owner's message (``memory_write``): later turns see it in
+        the history, so the model does not take back a true statement about it (F-3)."""
+        if self.memory is None:
+            return None
+        content = memory_extract.explicit_request(user_message.content)
+        if content is None:
+            return None
+        if flags.get("cg1_masked"):
+            await self._record_memory_write(user_message, flags, "rejected_client_data")
+            return (
+                "<memory_notice>The owner asked to remember something, but the message contained client "
+                "identifiers (masked): NOT saved (CG-1). Tell the owner.</memory_notice>"
+            )
+        result = await self.memory.write(
+            self.session,
+            workspace,
+            memory_extract.Candidate(content=content),
+            "user_explicit",
+            user_message.id,
+            actor="user",
+        )
+        await self._record_memory_write(user_message, flags, result.action)
+        await self._memory_written(result)
+        outcome = {
+            "created": "saved to long-term memory just now, in answer to this message (it was not "
+            "there before): confirm that you have saved it; do not say it was already saved",
+            "superseded": "saved just now; it replaces an older entry, which is kept as history",
+            "duplicate": "already in memory (not duplicated)",
+            "pending_review": "saved for the owner's review",
+            "rejected_secret": "NOT saved: it looks like a secret (password, key or card number); "
+            "suggest keeping it in the secret store instead",
+            "rejected_client_data": "NOT saved: it contains client identifiers (CG-1)",
+            "unavailable": "NOT saved: long-term memory is locked (its encryption key is missing); "
+            "the owner can see this in Settings",
+        }[result.action]
+        what = "" if result.action.startswith("rejected") else f': "{content}"'
+        notice = f"The owner asked to remember something{what}. Result: {outcome}."
+        return f"<memory_notice>{notice}</memory_notice>"
+
+    async def _record_memory_write(self, user_message: Message, flags: dict[str, Any], action: str) -> None:
+        flags["memory_write"] = action
+        user_message.used_json = json.dumps(flags, ensure_ascii=False)
+        await self.session.commit()
+
+    async def _previously_used(self, workspace_id: str, user_message: Message) -> list[MemoryItem]:
+        """Memory entries the previous reply in this conversation was given."""
+        assert self.memory is not None
+        used_json = await self.session.scalar(
+            select(Message.used_json)
+            .where(
+                Message.conversation_id == user_message.conversation_id,
+                Message.role == "assistant",
+                MESSAGE_ROWID < message_rowid_of(user_message.id),
+            )
+            .order_by(MESSAGE_ROWID.desc())
+            .limit(1)
+        )
+        ids = json.loads(used_json or "{}").get("memory") or []
+        items = [await self.memory.get(self.session, workspace_id, i) for i in ids]
+        return [i for i in items if i is not None and i.status in ("active", "pending_review")]
+
+    async def _memory_command(self, workspace_id: str, user_message: Message) -> str | None:
+        """ "forget", "what do you remember" and "outdated" (MEMORY_ARCHITECTURE §9)."""
+        text = user_message.content
+        forget, recall, outdated = (
+            memory_commands.forget_request(text),
+            memory_commands.recall_request(text),
+            memory_commands.outdated_request(text),
+        )
+        if forget is None and recall is None and outdated is None:
+            return None
+        if self.memory is None or not self.memory.available:
+            return (
+                "<memory_notice>Long-term memory is locked (its encryption key is missing); "
+                "tell the owner.</memory_notice>"
+            )
+        session, memory = self.session, self.memory
+        statuses = ("active", "pending_review", "outdated")
+        if recall is not None:
+            if recall:
+                items = [
+                    h.item for h in await memory.search(session, workspace_id, recall, limit=15, touch=False)
+                ]
+            else:
+                items = await memory.list_items(
+                    session,
+                    workspace_id,
+                    MemoryItem.status == "active",
+                    order_by=MemoryItem.updated_at.desc(),
+                    limit=20,
+                )
+            listing = format_block([Hit(i, 0.0) for i in items]) if items else "(nothing)"
+            about = f'about "{recall}"' if recall else "in general (latest entries)"
+            return (
+                f"<memory_notice>The owner asks what JARVIS remembers {about}. Answer only from this list, "
+                "giving each entry's kind, date and source; say which are assumptions. If the list is empty, "
+                f"say that nothing is remembered about it.</memory_notice>\n{listing}"
+            )
+        action = "forget" if forget is not None else "outdated"
+        topic = forget if forget is not None else outdated
+        if topic:
+            hits = await memory.search(session, workspace_id, topic, limit=10, touch=False, statuses=statuses)
+            items = [h.item for h in hits]
+        else:
+            items = await self._previously_used(workspace_id, user_message)
+        self.memory_candidates = {
+            "action": action,
+            "query": topic,
+            # ids only: the text stays in the encrypted memory rows, the card reads it through the API
+            "ids": [i.id for i in items],
+        }
+        verb = "forget" if action == "forget" else "mark as outdated"
+        button = "Delete" if action == "forget" else "Mark outdated"
+        if not items:
+            return (
+                f"<memory_notice>The owner asked to {verb} something, but no matching memory entry was "
+                "found: nothing to change. Say so.</memory_notice>"
+            )
+        lines = "\n".join(f"- {i.content}" for i in items)
+        return (
+            f"<memory_notice>The owner asked to {verb}: {topic or 'what the previous reply used'}. "
+            f"{len(items)} matching entries are shown to the owner under this reply, each with a "
+            f"{button} button. NOTHING has been changed yet and nothing changes until the owner presses "
+            f"the button: do not claim otherwise. Entries:\n{lines}</memory_notice>"
+        )
+
+    async def _recall(self, workspace_id: str, query: str) -> str | None:
+        if self.memory is None:
+            return None
+        try:
+            hits = await self.memory.search(self.session, workspace_id, query)
+            await self.session.commit()
+        except Exception as exc:  # a failed search must never block the reply
+            log.warning("memory_recall_failed", error_type=type(exc).__name__)
+            with contextlib.suppress(Exception):
+                await self.session.rollback()
+            return None
+        self.memory_used = [hit.item.id for hit in hits]
+        return format_block(hits) if hits else None
 
     async def _check_budget(self, target: Target) -> None:
         warnings = await usage_svc.ensure_within_budget(self.session, target.provider)

@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum, StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
@@ -24,6 +24,10 @@ from app.core.clock import new_id, now_iso, parse_iso
 from app.db.models import MESSAGE_ROWID, Message, Task, message_rowid_of
 from app.llm.types import ToolSpec
 from app.services import audit
+
+if TYPE_CHECKING:
+    from app.db.models import Workspace
+    from app.memory.service import MemoryService, WriteResult
 
 
 class Level(IntEnum):
@@ -51,6 +55,9 @@ class ToolContext:
     conversation_id: str
     timezone: str
     last_user_text: str
+    memory: MemoryService | None = None
+    workspace: Workspace | None = None
+    on_memory_written: Callable[[WriteResult], Awaitable[None]] | None = None
 
 
 Handler = Callable[[ToolContext, dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -98,10 +105,61 @@ async def _context_expand(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
     }
 
 
-async def _memory_unavailable(_ctx: ToolContext, _args: dict[str, Any]) -> dict[str, Any]:
+_UNAVAILABLE = {"status": "unavailable", "reason": "Long-term memory is not available in this run."}
+
+
+async def _memory_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    """Search this workspace's memory (never another workspace's)."""
+    if ctx.memory is None:
+        return dict(_UNAVAILABLE)
+    query = str(args.get("query") or "").strip()[:500]
+    if not query:
+        return {"error": "query is required"}
+    limit = max(1, min(int(args.get("limit") or 8), 15))
+    hits = await ctx.memory.search(ctx.session, ctx.workspace_id, query, limit=limit)
     return {
-        "status": "unavailable",
-        "reason": "Long-term memory arrives in Phase 3; nothing was searched or saved.",
+        "items": [
+            {
+                "id": h.item.id,
+                "content": h.item.content,
+                "kind": h.item.kind,
+                "source_type": h.item.source_type,
+                "confidence": round(h.item.confidence, 2),
+                "date": (h.item.updated_at or h.item.created_at)[:10],
+            }
+            for h in hits
+        ]
+    }
+
+
+async def _memory_propose(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    """A fact the model thinks is worth keeping: always waits for the owner's review."""
+    from app.memory.extract import CATEGORIES, KINDS, Candidate, choice
+
+    if ctx.memory is None or ctx.workspace is None:
+        return dict(_UNAVAILABLE)
+    content = str(args.get("content") or "").strip()
+    if not 3 <= len(content) <= 2000:
+        return {"error": "content must be 3-2000 characters"}
+    candidate = Candidate(
+        content=content,
+        kind=choice(args.get("kind"), KINDS, "fact"),
+        category=choice(args.get("category"), CATEGORIES, "personal"),
+        confidence=0.7,
+    )
+    result = await ctx.memory.write(
+        ctx.session, ctx.workspace, candidate, "user_implicit", ctx.conversation_id, force_review=True
+    )
+    if ctx.on_memory_written is not None:
+        await ctx.on_memory_written(result)
+    if result.action.startswith("rejected"):
+        return {"saved": False, "reason": result.action}
+    return {
+        "saved": True,
+        "status": result.item.status if result.item else None,
+        "note": "Waits for the owner's review in Memory."
+        if result.action == "pending_review"
+        else result.action,
     }
 
 
@@ -198,19 +256,38 @@ REGISTRY: dict[str, ToolDef] = {
     ),
     "memory.search": ToolDef(
         ToolSpec(
-            "memory.search", "Search long-term memory.", _schema({"query": {"type": "string"}}, ["query"])
+            "memory.search",
+            "Search the owner's long-term memory in the current workspace.",
+            _schema(
+                {"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 15}},
+                ["query"],
+            ),
         ),
         Level.L0,
-        _memory_unavailable,
+        _memory_search,
     ),
     "memory.propose": ToolDef(
         ToolSpec(
             "memory.propose",
-            "Propose a fact for long-term memory; the owner reviews it.",
-            _schema({"content": {"type": "string"}}, ["content"]),
+            "Propose a durable fact about the owner for long-term memory; it waits for the owner's "
+            "review. Not for passing remarks, secrets or client identifiers.",
+            _schema(
+                {
+                    "content": {"type": "string"},
+                    "kind": {
+                        "type": "string",
+                        "enum": ["fact", "preference", "instruction", "decision", "event"],
+                    },
+                    "category": {
+                        "type": "string",
+                        "enum": ["personal", "business", "project", "operational", "knowledge"],
+                    },
+                },
+                ["content"],
+            ),
         ),
         Level.L1,
-        _memory_unavailable,
+        _memory_propose,
     ),
     "tasks.create": ToolDef(
         ToolSpec(

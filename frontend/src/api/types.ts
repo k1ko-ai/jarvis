@@ -62,6 +62,7 @@ export interface UsedInfo {
   agent: string; provider: string; provider_name: string; model: string; role: string;
   tools: { name: string; ok: boolean }[];
   fallback?: { from: { provider_id: string; model: string; error: string }; mode: string };
+  memory?: string[]; memory_candidates?: MemoryCandidates;
 }
 export interface ChatMessage {
   id: string; conversation_id: string; client_msg_id: string | null; role: "user" | "assistant"; content: string;
@@ -74,3 +75,25 @@ export interface FallbackRequest {
   run_id: string; conversation_id: string; from: { provider_id: string; model: string }; to: { provider_id: string; model: string };
   reason: string; error: string; cost_ratio: number | null;
 }
+
+// ---------------------------------------------------------------- memory (Phase 3)
+export type MemoryKind = "fact" | "preference" | "assumption" | "instruction" | "event" | "decision";
+export type MemoryCategory = "personal" | "business" | "project" | "operational" | "knowledge";
+export type MemoryStatus = "active" | "pending_review" | "outdated" | "superseded" | "deleted";
+export type MemorySource = "user_explicit" | "user_implicit" | "task_result" | "document" | "web" | "feedback";
+export interface MemoryItem {
+  id: string; workspace_id: string; project_id: string | null; content: string; subject: string | null;
+  type: "episodic" | "semantic" | "procedural"; category: MemoryCategory; kind: MemoryKind; status: MemoryStatus;
+  source_type: MemorySource; source_ref: string | null; confidence: number; importance: number; valid_until: string | null;
+  access_count: number; last_accessed_at: string | null; supersedes_id: string | null; created_at: string; updated_at: string;
+}
+export interface MemoryReviewItem extends MemoryItem { conflicts_with: MemoryItem | null }
+export interface MemoryDetail extends MemoryItem { versions: MemoryItem[] }
+export interface MemoryState {
+  available: boolean; encrypted: boolean; locked_reason: string | null; vector_store: string | null;
+  embedding_model: string | null; embedder: string | null;
+}
+export interface MemorySummary extends MemoryState {
+  counts: Record<"active" | "pending_review" | "outdated" | "superseded" | "deleted", number>; last_written_at: string | null;
+}
+export interface MemoryCandidates { action: "forget" | "outdated"; query: string | null; ids: string[] }

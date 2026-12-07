@@ -1,4 +1,4 @@
-"""ORM mappings. The schema itself is owned by Alembic migrations (0001 Phase 1, 0002 Phase 2)."""
+"""ORM mappings. The schema itself is owned by Alembic migrations (0001–0003, Phases 1–3)."""
 
 from __future__ import annotations
 
@@ -256,4 +256,41 @@ class FeedbackEvent(Base):
     model: Mapped[str | None]
     model_role: Mapped[str | None]
     processed: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[str]
+
+
+# ---------------------------------------------------------------- Phase 3
+
+
+class MemoryItem(Base):
+    __tablename__ = "memory_items"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    workspace_id: Mapped[str]
+    project_id: Mapped[str | None] = mapped_column(default=None)
+    type: Mapped[str] = mapped_column(default="semantic")
+    category: Mapped[str] = mapped_column(default="personal")
+    kind: Mapped[str] = mapped_column(default="fact")
+    content: Mapped[str]
+    subject: Mapped[str | None] = mapped_column(default=None)
+    confidence: Mapped[float] = mapped_column(default=1.0)
+    status: Mapped[str]
+    source_type: Mapped[str]
+    source_ref: Mapped[str | None] = mapped_column(default=None)
+    valid_from: Mapped[str | None] = mapped_column(default=None)
+    valid_until: Mapped[str | None] = mapped_column(default=None)
+    importance: Mapped[int] = mapped_column(default=3)
+    access_count: Mapped[int] = mapped_column(default=0)
+    last_accessed_at: Mapped[str | None] = mapped_column(default=None)
+    supersedes_id: Mapped[str | None] = mapped_column(default=None)
+    embedding_model: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class MemoryEmbedding(Base):
+    __tablename__ = "memory_embeddings"
+    item_id: Mapped[str] = mapped_column(String, primary_key=True)
+    model: Mapped[str]
+    dim: Mapped[int]
+    vector: Mapped[bytes]
     created_at: Mapped[str]

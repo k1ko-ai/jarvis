@@ -12,9 +12,9 @@ from typing import Any, Generic, TypeVar, cast
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Conversation, FeedbackEvent, Project, Task, Upload
+from app.db.models import Conversation, FeedbackEvent, MemoryItem, Project, Task, Upload
 
-ModelT = TypeVar("ModelT", Project, Task, Conversation, Upload, FeedbackEvent)
+ModelT = TypeVar("ModelT", Project, Task, Conversation, Upload, FeedbackEvent, MemoryItem)
 
 
 class ScopedRepository(Generic[ModelT]):
@@ -76,10 +76,15 @@ class FeedbackRepository(ScopedRepository[FeedbackEvent]):
     model = FeedbackEvent
 
 
+class MemoryRepository(ScopedRepository[MemoryItem]):
+    model = MemoryItem
+
+
 SCOPED_REPOSITORIES: tuple[type[ScopedRepository[Any]], ...] = (
     ProjectRepository,
     TaskRepository,
     ConversationRepository,
     UploadRepository,
     FeedbackRepository,
+    MemoryRepository,
 )

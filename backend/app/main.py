@@ -12,19 +12,23 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any, Literal
 
 import structlog
 import uvicorn
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import FileResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import __version__
 from app.api import (
     audit,
     auth,
+    backups,
     chat,
     devices,
     health,
+    memory,
     projects,
     providers,
     secrets,
@@ -35,15 +39,22 @@ from app.api import (
 )
 from app.api import settings as settings_api
 from app.config import Settings, check_bind_host, load_settings
+from app.core.clock import now_iso
 from app.core.errors import ApiError, install_error_handlers
 from app.db.engine import check_database, create_engine, create_sessionmaker, upgrade_database
 from app.llm.factory import build_provider
+from app.memory import keys as memory_keys
+from app.memory import manage as memory_manage
+from app.memory.embedder import Embedder, FastEmbedE5
+from app.memory.service import MemoryService
 from app.ops.logging import configure_logging
 from app.platform import get_platform
 from app.platform.secrets import SecretStore, create_secret_store
 from app.runtime import Runtime
 from app.security.auth import Clock
 from app.security.origin import OriginHostMiddleware
+from app.services import audit as audit_service
+from app.services import backups as backup_service
 from app.services import providers as providers_service
 from app.services import settings as settings_service
 from app.services import system as system_service
@@ -75,6 +86,49 @@ async def _check_providers_forever(runtime: Runtime) -> None:
         await asyncio.sleep(runtime.settings.llm_check_interval_s)
 
 
+async def _record_restore(session: AsyncSession, state: dict[str, Any]) -> None:
+    """After a restore JARVIS starts in safe mode: Emergency Stop on until the owner checks the data."""
+    if state.get("ok"):
+        await settings_service.set_value(session, "system.kill_switch", {"active": True, "since": now_iso()})
+    await audit_service.append(
+        session,
+        "backup.restore",
+        actor="jarvis",
+        target=state.get("backup"),
+        decision=None if state.get("ok") else "deny",
+        data={k: v for k, v in state.items() if k in ("ok", "error", "pre_restore")},
+    )
+    await session.commit()
+
+
+async def _prepare_memory(runtime: Runtime) -> None:
+    """Load the embedding model and embed items that lack a current vector (re-index)."""
+    log = structlog.get_logger("jarvis.memory")
+    try:
+        async with runtime.sessionmaker() as session:
+            purged = await memory_manage.purge_deleted(session)
+            await session.commit()
+        if purged:
+            log.info("memory_purged", items=purged)
+        async with runtime.sessionmaker() as session:
+            embedded = await runtime.memory.reindex(session)
+        if embedded:
+            log.info("memory_reindexed", items=embedded)
+        embedder = runtime.memory.embedder
+        if isinstance(embedder, FastEmbedE5):
+            await embedder.warm_up()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # search falls back to full-text; /health shows the embedder state
+        log.warning("memory_prepare_failed", error_type=type(exc).__name__)
+
+
+def _default_embedder(settings: Settings) -> Embedder | None:
+    if settings.memory_embedder == "off":
+        return None
+    return FastEmbedE5(settings.data_dir / "models")
+
+
 def _mount_frontend(app: FastAPI, dist: Path) -> None:
     index = dist / "index.html"
     root = dist.resolve()
@@ -98,6 +152,7 @@ def create_app(
     clock: Clock | None = None,
     provider_factory: ProviderFactory | None = None,
     print_launch_link: bool | None = None,
+    embedder: Embedder | Literal["default"] | None = "default",
 ) -> FastAPI:
     resolved = settings or load_settings()
     log_file = configure_logging(resolved.data_dir, resolved.log_level)
@@ -108,21 +163,36 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database_path = resolved.database_path
+        secrets = secret_store or create_secret_store(
+            resolved.secret_backend, platform.default_secret_backend
+        )
+        # A staged restore and the pre-migration copy happen before Alembic and any connection.
+        restore_state = await asyncio.to_thread(backup_service.before_migrations, resolved, secrets)
         await asyncio.to_thread(upgrade_database, database_path)
         engine = create_engine(database_path)
         runtime = Runtime(
             settings=resolved,
             engine=engine,
             sessionmaker=create_sessionmaker(engine),
-            secrets=secret_store
-            or create_secret_store(resolved.secret_backend, platform.default_secret_backend),
+            secrets=secrets,
             clock=clock or time.monotonic,
             provider_factory=provider_factory or build_provider,
         )
         async with runtime.sessionmaker() as session:
             await settings_service.seed(session)
+            runtime.restore_state = restore_state
+            if restore_state is not None:
+                await _record_restore(session, restore_state)
             await system_service.load_kill_switch(runtime, session)
             runtime.auto_lock_minutes = int(await settings_service.get_value(session, "ui.auto_lock_minutes"))
+        async with runtime.sessionmaker() as session:
+            cipher, lock_reason = await memory_keys.load_cipher(session, runtime.secrets)
+        runtime.memory = MemoryService(
+            _default_embedder(resolved) if embedder == "default" else embedder,
+            cipher,
+            runtime.llm,
+            lock_reason=lock_reason,
+        )
         app.state.runtime = runtime
         app.state.database_path = database_path
         log.info(
@@ -135,6 +205,9 @@ def create_app(
             database_ok=check_database(database_path),
             secret_backend=runtime.secrets.backend,
             kill_switch=runtime.kill_switch_active,
+            memory_available=runtime.memory.available,
+            memory_locked=runtime.memory.lock_reason,
+            embedding_model=runtime.memory.status()["embedding_model"],
         )
         if show_link:
             _print_launch_link(runtime)
@@ -143,7 +216,18 @@ def create_app(
             if resolved.llm_check_interval_s > 0
             else None
         )
+        memory_task = asyncio.create_task(_prepare_memory(runtime))
+        backup_task = (
+            asyncio.create_task(backup_service.run_forever(runtime))
+            if resolved.backup_check_interval_s > 0
+            else None
+        )
         yield
+        memory_task.cancel()
+        await asyncio.gather(memory_task, return_exceptions=True)
+        if backup_task:
+            backup_task.cancel()
+            await asyncio.gather(backup_task, return_exceptions=True)
         if checker:
             checker.cancel()
             await asyncio.gather(checker, return_exceptions=True)
@@ -186,6 +270,8 @@ def create_app(
         secrets,
         providers,
         chat,
+        memory,
+        backups,
         ws,
     ):
         api.include_router(module.router)

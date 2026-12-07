@@ -16,6 +16,8 @@ import { useLiveEvents } from "./ws/useLiveEvents";
 // Chat (markdown renderer) and AI providers are loaded on first visit to keep the first load small.
 const ChatPage = lazy(() => import("./pages/ChatPage"));
 const AiProvidersPage = lazy(() => import("./pages/AiProvidersPage"));
+const MemoryPage = lazy(() => import("./pages/MemoryPage"));
+const BackupPage = lazy(() => import("./pages/BackupPage"));
 
 function SignedInApp() {
   useLiveEvents();
@@ -32,8 +34,10 @@ function SignedInApp() {
           <Route path="chat" element={<Suspense fallback={null}><ChatPage /></Suspense>} />
           <Route path="tasks" element={<TasksPage />} />
           <Route path="projects" element={<ProjectsPage />} />
+          <Route path="memory" element={<Suspense fallback={null}><MemoryPage /></Suspense>} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="settings/backup" element={<Suspense fallback={null}><BackupPage /></Suspense>} />
           <Route path="settings/ai" element={<Suspense fallback={null}><AiProvidersPage /></Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

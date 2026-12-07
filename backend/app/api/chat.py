@@ -22,7 +22,14 @@ from app.agents.profiles import is_available
 from app.chat import attachments as att
 from app.chat import cg1, language
 from app.chat import context as ctx_builder
-from app.chat.runner import ChatRunner, RunFailed, RunSpec, check_workspace_allows, resolve_target
+from app.chat.runner import (
+    ChatRunner,
+    RunFailed,
+    RunSpec,
+    check_workspace_allows,
+    memory_event,
+    resolve_target,
+)
 from app.chat.summary import maybe_summarize
 from app.core.clock import new_id, now_iso, to_iso, utcnow
 from app.core.errors import ApiError, not_found
@@ -174,8 +181,38 @@ async def _preflight(
     await usage_svc.ensure_within_budget(db, target.provider)
 
 
+async def _learn(runtime: Runtime, spec: RunSpec) -> None:
+    """After a finished reply: look for something worth remembering in the owner's message
+    (role ``fast``; explicit "remember" requests were already handled before the reply)."""
+    async with runtime.sessionmaker() as session:
+        user_message = await session.get(Message, spec.user_message_id)
+        workspace = await session.get(Workspace, spec.workspace_id)
+        if user_message is None or workspace is None:
+            return
+        flags = json.loads(user_message.used_json or "{}")
+        results = await runtime.memory.learn_from_message(
+            session,
+            workspace,
+            user_message.id,
+            user_message.content,
+            cg1_masked=bool(flags.get("cg1_masked")),
+        )
+    for result in results:
+        if result.item is not None and result.action in ("created", "pending_review", "superseded"):
+            await runtime.hub.broadcast({"type": "memory.written", "item": memory_event(result)})
+
+
+def _reply_saved(runtime: Runtime, spec: RunSpec) -> None:
+    """The reply is saved: the conversation is free and the run is no longer cancellable by id.
+
+    Both happen at once, before any other request can see the saved reply; marking the run
+    finished only after the session closed let a cancel in between still be accepted."""
+    runtime.active_conversations.pop(spec.conversation_id, None)
+    runtime.runs.finished(spec.run_id)
+
+
 async def _execute(runtime: Runtime, spec: RunSpec) -> None:
-    completed = False
+    completed = replied = False
     try:
         async with runtime.sessionmaker() as session:
             runner = ChatRunner(
@@ -185,12 +222,16 @@ async def _execute(runtime: Runtime, spec: RunSpec) -> None:
                 runtime.fallback,
                 runtime.uploads,
                 spec,
-                on_saved=lambda: runtime.active_conversations.pop(spec.conversation_id, None),
+                on_saved=lambda: _reply_saved(runtime, spec),
+                memory=runtime.memory,
             )
             await runner.run()
-            completed = (await session.get(Message, spec.assistant_message_id)) is not None
+            reply = await session.get(Message, spec.assistant_message_id)
+            completed = reply is not None
+            replied = reply is not None and reply.status == "done"
     finally:
         runtime.active_conversations.pop(spec.conversation_id, None)
+        runtime.runs.finished(spec.run_id)
     if completed and not runtime.runs.blocked:
         try:
             async with runtime.sessionmaker() as session:
@@ -199,6 +240,11 @@ async def _execute(runtime: Runtime, spec: RunSpec) -> None:
                 )
         except Exception as exc:  # the summary is best effort; the reply is already saved
             log.warning("summary_error", error_type=type(exc).__name__)
+    if replied and not runtime.runs.blocked:
+        try:
+            await _learn(runtime, spec)
+        except Exception as exc:  # memory is best effort; the reply is already saved
+            log.warning("memory_learn_error", error_type=type(exc).__name__)
 
 
 def _start(runtime: Runtime, spec: RunSpec) -> None:

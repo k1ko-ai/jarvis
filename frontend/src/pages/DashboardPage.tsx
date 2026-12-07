@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useHealth, useProjects, useRecentAudit, useSettings, useSystemStatus, useTasks } from "../api/hooks";
 import type { Task } from "../api/types";
 import { useProvidersStatus } from "../api/ai";
+import { searchesByMeaning, useMemorySummary } from "../api/memory";
 import { formatUptime, useFormatDate } from "../lib/format";
 import { BudgetMeter } from "../components/BudgetMeter";
 import { auditLabel } from "./ActivityPage";
@@ -83,6 +84,7 @@ export default function DashboardPage() {
           </dl>
         </Card>
         <ProvidersCard />
+        <MemoryCard />
         <Card title={t("dash.today")} to="/tasks?view=today" count={today.data?.items.length}>
           <TaskMiniList tasks={today.data?.items} loading={today.isLoading} />
         </Card>
@@ -123,6 +125,35 @@ export default function DashboardPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+function MemoryCard() {
+  const { t } = useTranslation();
+  const formatDate = useFormatDate();
+  const summary = useMemorySummary();
+  const data = summary.data;
+  return (
+    <Card title={t("memory.widget")} to="/memory">
+      {!data ? (
+        <p className="muted">{summary.isError ? t("app.error") : t("app.loading")}</p>
+      ) : !data.available ? (
+        <p className="danger">{t("memory.locked")}</p>
+      ) : (
+        <dl className="kv">
+          <dt>{t("memory.tabs.active")}</dt>
+          <dd className="mono">{data.counts.active}</dd>
+          <dt>{t("memory.tabs.review")}</dt>
+          <dd className="mono">
+            {data.counts.pending_review ? <Link className="link" to="/memory?tab=review">{data.counts.pending_review}</Link> : 0}
+          </dd>
+          <dt>{t("memory.lastWritten")}</dt>
+          <dd className="mono">{data.last_written_at ? formatDate(data.last_written_at) : "—"}</dd>
+          <dt>{t("memory.searchMode")}</dt>
+          <dd>{searchesByMeaning(data) ? t("memory.meaning") : t("memory.wordsOnly")}</dd>
+        </dl>
+      )}
+    </Card>
   );
 }
 

@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO / "backend"))
 
 from app.config import Settings  # noqa: E402
 from app.llm.fake import FakeLLMProvider, FakeTurn  # noqa: E402
-from app.llm.types import ChatRequest  # noqa: E402
+from app.llm.types import ChatRequest, ToolCall  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.platform.secrets import MemorySecretStore  # noqa: E402
 
@@ -32,6 +32,11 @@ def _script(provider_id: str):  # type: ignore[no-untyped-def]
 
     def reply(request: ChatRequest) -> FakeTurn:
         text = request.messages[-1].content.lower() if request.messages else ""
+        if request.messages and request.messages[-1].role == "tool":
+            return FakeTurn(text="Готово, запись предложена на проверку.")
+        if "предложи в память:" in text:  # Phase 3: the memory.propose tool -> an entry for review
+            content = request.messages[-1].content.split(":", 1)[1].strip()
+            return FakeTurn(tool_calls=[ToolCall("p1", "memory.propose", {"content": content})])
         if "fail" in text and provider_id != "backup":
             return FakeTurn(error="server_error")
         if "story cut" in text:  # the output cap ran out mid-word (R2-6)
@@ -60,6 +65,7 @@ def main() -> None:
     settings = Settings(
         env="test", port=port, data_dir=data_dir, frontend_dist=REPO / "frontend" / "dist",
         secret_backend="memory", log_level="WARNING",
+        memory_embedder="off",  # no model download in browser tests: memory uses full-text search
     )
     app = create_app(
         settings, secret_store=MemorySecretStore(), print_launch_link=False, provider_factory=fake_factory

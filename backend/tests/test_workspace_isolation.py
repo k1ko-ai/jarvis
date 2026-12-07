@@ -7,7 +7,16 @@ from fastapi.testclient import TestClient
 
 from app.core.clock import new_id, now_iso
 from app.db.engine import create_engine, create_sessionmaker, upgrade_database
-from app.db.models import AgentProfile, Conversation, FeedbackEvent, Project, Task, Upload, Workspace
+from app.db.models import (
+    AgentProfile,
+    Conversation,
+    FeedbackEvent,
+    MemoryItem,
+    Project,
+    Task,
+    Upload,
+    Workspace,
+)
 from app.repositories.scoped import SCOPED_REPOSITORIES, ScopedRepository
 from tests.conftest import Device, ws_headers
 
@@ -49,6 +58,16 @@ def _row(model: type[Any], workspace_id: str) -> Any:
             model=None,
             model_role=None,
             created_at=now,
+        )
+    if model is MemoryItem:
+        return MemoryItem(
+            id=new_id(),
+            workspace_id=workspace_id,
+            content="Synthetic fact",
+            status="active",
+            source_type="user_explicit",
+            created_at=now,
+            updated_at=now,
         )
     return Task(
         id=new_id(),

@@ -172,7 +172,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   .btn--stop__label { display: none; }
   .btn--stop { padding: 0 14px; }
   .sidenav {
-    position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; top: auto; display: grid; grid-template-columns: repeat(6, 1fr);
+    position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; top: auto; display: grid; grid-template-columns: repeat(7, 1fr);
     gap: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); background: var(--bg-1); border-top: 1px solid var(--line);
   }
   .nav-link { flex-direction: column; justify-content: center; gap: 0; padding: 4px 2px; min-height: 52px; font-size: 11px; text-align: center; }
@@ -187,6 +187,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   .feed__time { grid-row: auto; }
   .toasts { bottom: calc(var(--bottombar-h) + 16px); right: 16px; }
   .page__title { font-size: 20px; }
+  .memory-toolbar { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Single-column grids must be allowed to shrink below their content's width,
@@ -275,3 +276,31 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   .roles tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .roles td { padding: 4px 0; }
 }
+
+/* Memory (Phase 3) */
+.memory-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 10px; align-items: end; margin: 12px 0; }
+.memory-toolbar__select select { width: auto; min-width: 150px; }
+.memory-status { font-size: 13px; margin: 0 0 12px; }
+.memory-item { display: grid; gap: 10px; }
+.memory-item--deleted .task__title, .memory-item--outdated .task__title { color: var(--muted); }
+.memory-badge--fact { border-color: var(--ok, var(--line)); }
+.memory-badge--review { border-color: var(--warn); color: var(--warn); }
+.memory-badge--outdated, .memory-badge--deleted { color: var(--muted); background: transparent; }
+.memory-export { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.memory-history { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.memory-history h3 { font-size: 14px; margin: 0 0 8px; color: var(--muted); }
+.memory-history ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
+.memory-history__current { font-weight: 500; }
+.memory-card { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 8px; }
+.memory-card__title { font-weight: 600; font-size: 14px; margin: 0; }
+.memory-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.memory-card li { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.memory-card__text { overflow-wrap: anywhere; min-width: 0; flex: 1; }
+.memory-card__done { color: var(--muted); font-size: 13px; }
+
+/* Backups (Phase 3) */
+.banner--ok { background: #3FB68B22; border: 1px solid var(--ok); }
+.banner--warn { background: #F5A62322; border: 1px solid var(--warn); display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.banner--warn p { margin: 0; }
+.backup-item { display: grid; gap: 10px; }
+.backup-folder { overflow-wrap: anywhere; word-break: break-all; }

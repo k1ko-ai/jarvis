@@ -1,15 +1,40 @@
-# Manual checks R1 / R2: current status
+# Manual checks R1 / R2 / R3: current status
 
 Snapshot of the owner's manual acceptance checks, to resume after a break.
 The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9) and
-[phase-2.md](phase-2.md) (R2, section 9). Status as of 2026-12-06.
+[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-07, 16:00.
 
 ## Pull requests
 
 | PR | Content | State |
 |----|---------|-------|
 | #5 | Phase 2: AI chat, providers, reports | merged into `main` |
-| #6 | Fixes found in R2 (R2-6 truncated replies, R2-14 offline chat), live test fix, R1/R2 results | open, 5/5 CI checks green; **the owner merges it, not Claude** |
+| #6 | Fixes found in R2 (R2-6 truncated replies, R2-14 offline chat), live test fix, R1/R2 results | merged into `main` (58fbcec) |
+| #7 | Phase 3 (Memory), branch `phase-3/memory` | open; the owner merges it when CI is green, not Claude |
+
+## R3 (Phase 3): finished
+
+| # | Check | Result |
+|---|-------|--------|
+| R3-1 | `scripts\test.ps1` | PASS |
+| R3-2 | Start on 0003: pre-migration copy, memory key, `/health` memory | PASS |
+| R3-3 | "Запомни…" saved, ✅ факт on the Память screen | PASS; reply wording "Это уже сохранено" fixed (F-1) |
+| R3-4 | New chat uses the fact | PASS |
+| R3-5 | Fact kept after a restart | PASS |
+| R3-6 | Not used in another workspace | PASS |
+| R3-7 | Password refused | PASS; the next reply wrongly took it back (F-3) |
+| R3-8 | Edit makes a version | PASS |
+| R3-9 | "Забудь" → button → gone | PASS; the command was also stored as a new entry, fixed (F-2) |
+| R3-10 | Uzbek remember and recall | PASS; F-3 again |
+| R3-11 | Backup password set, copy created and verified | PASS |
+| R3-12 | Restore with PIN | PASS; the pre-restore copy is not verified (F-5) |
+
+F-2 re-checked after the fix: "Забудь про NetTest" created no memory entry.
+
+Findings after the checks, fixed with tests (details in phase-3.md §9.1):
+- F-3: in the next reply JARVIS takes back a true statement about a memory write ("system rejected", "saved"). Re-checked by the owner 2026-12-07 15:40: PASS.
+- F-4: the log masks backup file names (`[REDACTED:card]`).
+- F-5: the copy made before a restore is not verified. Not yet re-checked live (optional, on the next restore).
 
 ## R2 (Phase 2): finished
 
@@ -64,7 +89,7 @@ Open R2 items:
 | R1-12 | Secret in Windows Credential Manager, no `.env` with keys | PASS |
 | R1-13 | Backend closed: network error, then "Offline" within 30 s | PASS after fix (dev-proxy 502 shown as "Internal error") |
 
-All R1 checks done. Fixes found during R1 (dashboard "отказано" tag, dev-proxy 502 → network error) are committed to PR #6 (729336b).
+All R1 checks done. Fixes found during R1 (dashboard "отказано" tag, dev-proxy 502 → network error) were merged with PR #6 (729336b).
 
 ## Ground rules kept during the checks
 

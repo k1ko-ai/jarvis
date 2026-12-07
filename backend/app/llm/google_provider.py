@@ -206,7 +206,9 @@ class GoogleProvider:
 
     async def embed(self, texts: list[str], model: str) -> list[list[float]]:
         try:
-            response = await self._client.aio.models.embed_content(model=model, contents=list(texts))
+            # Typed as Any: the SDK's union of content types is invariant in list[...] (mypy).
+            contents: Any = list(texts)
+            response = await self._client.aio.models.embed_content(model=model, contents=contents)
         except _CAUGHT as exc:
             raise _map_error(exc, self.provider_id) from None
         return [list(item.values or []) for item in response.embeddings or []]

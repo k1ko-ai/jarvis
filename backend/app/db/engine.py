@@ -71,6 +71,15 @@ def upgrade_database(database_path: Path, revision: str = "head") -> None:
     command.upgrade(alembic_config(database_path), revision)
 
 
+def head_revision() -> str:
+    """The newest migration revision shipped with this code."""
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(alembic_config(Path("jarvis.db"))).get_current_head()
+    assert head is not None
+    return head
+
+
 def downgrade_database(database_path: Path, revision: str) -> None:
     command.downgrade(alembic_config(database_path), revision)
 
