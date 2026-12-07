@@ -2,7 +2,7 @@
 
 Snapshot of the owner's manual acceptance checks, to resume after a break.
 The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9) and
-[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-07, 14:50.
+[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-07, 16:00.
 
 ## Pull requests
 
@@ -10,7 +10,7 @@ The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9
 |----|---------|-------|
 | #5 | Phase 2: AI chat, providers, reports | merged into `main` |
 | #6 | Fixes found in R2 (R2-6 truncated replies, R2-14 offline chat), live test fix, R1/R2 results | merged into `main` (58fbcec) |
-| — | Phase 3 (Memory), branch `phase-3/memory` | pushed, **no PR yet**; the owner opens and merges it, not Claude |
+| #7 | Phase 3 (Memory), branch `phase-3/memory` | open; the owner merges it when CI is green, not Claude |
 
 ## R3 (Phase 3): finished
 
@@ -31,10 +31,10 @@ The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9
 
 F-2 re-checked after the fix: "Забудь про NetTest" created no memory entry.
 
-Findings after the checks, fixed with tests, to re-check after a backend restart (details in phase-3.md §9.1):
-- F-3: in the next reply JARVIS takes back a true statement about a memory write ("system rejected", "saved").
+Findings after the checks, fixed with tests (details in phase-3.md §9.1):
+- F-3: in the next reply JARVIS takes back a true statement about a memory write ("system rejected", "saved"). Re-checked by the owner 2026-12-07 15:40: PASS.
 - F-4: the log masks backup file names (`[REDACTED:card]`).
-- F-5: the copy made before a restore is not verified.
+- F-5: the copy made before a restore is not verified. Not yet re-checked live (optional, on the next restore).
 
 ## R2 (Phase 2): finished
 

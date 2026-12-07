@@ -1,7 +1,7 @@
 # Phase 3 report — JARVIS 2.0 (Memory)
 
 Date: 2026-12-07 · Branch: `phase-3/memory` (commits `b807265`, `4356ad8`, `4549c66`) · Implemented by Claude on the owner's Zenbook (Windows 11), overnight, as the owner asked
-Status: **automated acceptance complete except criterion 5 (needs a live `fast` model). Owner checks R3-1…R3-12 all PASS (2026-12-07). Findings F-1, F-2 fixed and re-checked; F-3…F-5 fixed with tests, not yet re-checked by the owner (§9.1)**
+Status: **automated acceptance complete except criterion 5 (needs a live `fast` model). Owner checks R3-1…R3-12 all PASS (2026-12-07). Findings F-1, F-2 fixed and re-checked; F-3…F-5 fixed with tests; F-3 re-checked by the owner (PASS), F-5 not yet re-checked live (§9.1). PR #7**
 
 ## 1. Summary
 
@@ -222,9 +222,9 @@ Findings, both fixed on this branch after the checks:
 - After the fix, `scripts\test.ps1`: backend pytest 442 passed, 6 skipped (live tests); ruff, mypy clean; vitest 22 passed; Playwright 108 passed; `ALL TESTS PASSED`.
 - Implicit entries stated plainly still get confidence 1.0 and become `active`, as designed (D-16). The fix is that commands are no longer mined, not a lower confidence.
 
-Findings after the checks, fixed on this branch (not yet re-checked by the owner):
+Findings after the checks, fixed on this branch:
 
-- **F-3 (defect, honesty of replies).** In the reply after a memory write, the model "corrects" a true statement it made one turn earlier. After R3-7 it wrote that its claim "the system rejected the password" was wrong and that it had decided itself; after R3-10 it wrote that "saved just now" was not confirmed. Both earlier statements were true. Cause: the `<memory_notice>` with the write outcome is in the system prompt of that one turn only; the next turn sees neither the notice nor a tool call, so the model concludes it made the outcome up. Seen twice (ru, uz). **Fix:** the outcome of an explicit "remember" is kept on the owner's message (`memory_write` in its flags); in later turns the history shows it after that message as `[memory system: … NOT saved: the system rejected it as a secret …]` or `… saved to long-term memory`, and the system prompt says such a line is reliable and must not be taken back. Not covered: a reply that used `memory.propose` (a tool call is still not shown in later turns). Test: `test_later_turns_see_what_the_memory_system_did`.
+- **F-3 (defect, honesty of replies).** In the reply after a memory write, the model "corrects" a true statement it made one turn earlier. After R3-7 it wrote that its claim "the system rejected the password" was wrong and that it had decided itself; after R3-10 it wrote that "saved just now" was not confirmed. Both earlier statements were true. Cause: the `<memory_notice>` with the write outcome is in the system prompt of that one turn only; the next turn sees neither the notice nor a tool call, so the model concludes it made the outcome up. Seen twice (ru, uz). **Fix:** the outcome of an explicit "remember" is kept on the owner's message (`memory_write` in its flags); in later turns the history shows it after that message as `[memory system: … NOT saved: the system rejected it as a secret …]` or `… saved to long-term memory`, and the system prompt says such a line is reliable and must not be taken back. Not covered: a reply that used `memory.propose` (a tool call is still not shown in later turns). Test: `test_later_turns_see_what_the_memory_system_did`. **Re-checked by the owner 2026-12-07 15:40, after a backend restart: PASS** ("Запомни: пароль …" refused; the next reply kept the rejection). Cosmetic: the reply quoted the English note "NOT saved".
 - **F-4 (minor, logs).** Redaction masks backup file names in the log: `jarvis-20261207-094313-manual.jbak` is logged as `jarvis-[REDACTED:card]-manual.jbak` (the date-time digits pass the card check) and the pre-restore name as `[REDACTED:secret].jbak`. Same over-masking as the request paths with ids in Phase 2. **Fix:** names of the exact shapes `jarvis-YYYYMMDD-HHMMSS-(daily|manual|pre_restore).jbak[.status.json]` and `pre-migration-YYYYMMDD-HHMMSS-<revision>.db` are left as they are; everything around them is still redacted, and a name glued to other text is not exempt. The Phase 2 finding about request paths stays open. Tests: `test_unrelated_text_is_kept` (three names), `test_a_backup_name_does_not_shield_what_is_around_it`.
 - **F-5 (defect, backups).** The copy "перед восстановлением" (`jarvis-20261207-094603-pre_restore.jbak`) is listed as "не проверялась": no status file is written for it, although §1 says every backup is checked right after it is written. It can be checked by hand with "Проверить". **Fix:** the restore now verifies the pre-restore copy right after writing it; if the check fails, the restore stops before the database is replaced and reports the error. Tests: `test_backup_restore_round_trip_preserves_all_counts` (the copy is `verified`), `test_a_pre_restore_copy_that_fails_its_check_stops_the_restore`.
 - After the F-3…F-5 fixes, `scripts\test.ps1`: backend pytest 448 passed, 6 skipped (live tests); ruff, mypy clean; vitest 22 passed; Playwright 108 passed; ALL TESTS PASSED. Each new test fails on the code before the fix.
@@ -232,8 +232,8 @@ Findings after the checks, fixed on this branch (not yet re-checked by the owner
 
 ## 10. Next phase recommendation
 
-1. The owner restarts the backend and re-checks F-3 ("Запомни: пароль …", then "Ты правда это сохранил?": the reply must not take back the rejection) and F-5 (a restore lists the pre-restore copy as проверена).
-2. The owner checks CI on GitHub and opens the PR `phase-3/memory` → `main` when satisfied. Claude does not merge.
+1. Optional: on the next restore, check that the pre-restore copy is listed as проверена (F-5 live).
+2. PR #7 `phase-3/memory` → `main` is open; the owner merges it when CI is green. Claude does not merge.
 3. Optional, with the owner's go-ahead, because it costs API money: a live run of acceptance 5 with the `fast` role (100-message synthetic dialogue).
 4. Next by D-07: **3M** (phone access and offline cache), then **3W** (web search lite), then **3L** (learning from ratings).
 
