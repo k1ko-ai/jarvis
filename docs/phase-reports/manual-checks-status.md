@@ -31,7 +31,7 @@ The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9
 
 F-2 re-checked after the fix: "Забудь про NetTest" created no memory entry.
 
-Open findings (details in phase-3.md §9.1):
+Findings after the checks, fixed with tests, to re-check after a backend restart (details in phase-3.md §9.1):
 - F-3: in the next reply JARVIS takes back a true statement about a memory write ("system rejected", "saved").
 - F-4: the log masks backup file names (`[REDACTED:card]`).
 - F-5: the copy made before a restore is not verified.

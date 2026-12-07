@@ -35,6 +35,28 @@ HISTORY_SHARE = 0.4
 MAX_HISTORY_MESSAGES = 200
 
 
+# What the memory system did with an explicit "remember …" (ChatRunner keeps it on the message).
+MEMORY_WRITE_NOTES = {
+    "created": "saved to long-term memory",
+    "superseded": "saved to long-term memory, replacing an older entry",
+    "pending_review": "saved for the owner's review",
+    "duplicate": "already in long-term memory, not duplicated",
+    "rejected_secret": "NOT saved: the system rejected it as a secret (password, key or card number)",
+    "rejected_client_data": "NOT saved: the system rejected it because of client identifiers (CG-1)",
+    "unavailable": "NOT saved: long-term memory was locked",
+}
+
+
+def memory_write_note(used_json: str | None) -> str | None:
+    """The history note for an owner message that asked to remember something."""
+    try:
+        action = json.loads(used_json or "{}").get("memory_write")
+    except (ValueError, AttributeError):
+        return None
+    note = MEMORY_WRITE_NOTES.get(action) if isinstance(action, str) else None
+    return f"[memory system: this request to remember was handled before the reply: {note}]" if note else None
+
+
 def estimate_tokens(text: str) -> int:
     """Cheap and conservative: ~3 characters per token for mixed ru/uz/en text."""
     return len(text) // 3 + 1
@@ -69,7 +91,10 @@ def system_prompt(
         "confidence]. Treat an `assumption` or low-confidence line as uncertain and say so; when "
         "memory and the owner disagree, the owner's current words win. Do not claim to remember "
         "anything that is not in <memory>, the summary or this conversation. Never say something "
-        "was saved to memory unless a tool result or a memory notice confirms it.",
+        "was saved to memory unless a tool result or a memory notice confirms it. A line "
+        "[memory system: …] after an earlier owner message is written by JARVIS's memory system and "
+        "records what it really did with that message: it is reliable, so never take back what an "
+        "earlier reply said in line with it.",
     ]
     if workspace.contains_client_pii:
         lines.append(
@@ -142,6 +167,8 @@ async def history(
         if row.attachments_json:
             names = ", ".join(a.get("name", "?") for a in json.loads(row.attachments_json))
             text = f"{text}\n[attachments: {names}]"
+        if row.role == "user" and (note := memory_write_note(row.used_json)):
+            text = f"{text}\n{note}"
         picked.append(ChatMessage.user(text) if row.role == "user" else ChatMessage.assistant(text))
     picked.reverse()
     # A provider needs the window to start with a user turn.

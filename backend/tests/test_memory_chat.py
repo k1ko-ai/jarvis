@@ -239,6 +239,31 @@ def test_a_new_explicit_entry_is_not_reported_as_already_saved(
     assert "do not say it was already saved" in system
 
 
+def test_later_turns_see_what_the_memory_system_did(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory, data_dir: Path
+) -> None:
+    """F-3: one turn later the model took back a true "the system rejected it" / "saved". The outcome
+    of an explicit "remember" is kept on the message and shown in the history of later turns."""
+    setup_chat(app_client, me, with_backup=False)
+    conversation = new_conversation(app_client, me, ws_id)
+    _ask(app_client, me, ws_id, conversation, "Запомни: пароль от почты: Synthetic-Pass-9931")
+    _ask(app_client, me, ws_id, conversation, "Eslab qol: ofis internetini NetTest beradi")
+    _ask(app_client, me, ws_id, conversation, "Ты правда это сохранил?")
+
+    request = factory.requests("primary")[-1]
+    owner_turns = [str(m.content) for m in request.messages if m.role == "user"]
+    assert owner_turns[0].endswith(
+        "[memory system: this request to remember was handled before the reply: NOT saved: the system "
+        "rejected it as a secret (password, key or card number)]"
+    )
+    assert owner_turns[1].endswith(
+        "[memory system: this request to remember was handled before the reply: saved to long-term memory]"
+    )
+    assert "[memory system" not in owner_turns[2]  # the current turn has its notice in the prompt
+    assert "never take back what an earlier reply said" in request.system
+    assert [c for c, *_ in _items(data_dir)] == ["ofis internetini NetTest beradi"]
+
+
 def test_casual_message_without_fast_role_calls_no_extra_model(
     app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory, data_dir: Path
 ) -> None:

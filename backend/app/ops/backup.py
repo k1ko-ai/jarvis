@@ -449,8 +449,9 @@ def apply_restore(
     """At start-up, before migrations: replace the database with a staged backup.
 
     The current state is first saved as an encrypted ``pre_restore`` backup (with its own memory
-    key). The marker is removed whatever happens, so a failing restore cannot loop; a failure
-    leaves the current database untouched and raises.
+    key) and that copy is verified like any other: if it cannot be read back, the restore stops
+    before anything is replaced. The marker is removed whatever happens, so a failing restore
+    cannot loop; a failure leaves the current database untouched and raises.
     """
     marker = pending_restore(data_dir)
     if marker is None:
@@ -471,6 +472,7 @@ def apply_restore(
                 app_version=app_version,
                 memory_key=current_memory_key,
             )
+            verify(backups_dir / pre.id, password)
         with sqlite3.connect(restored) as src, sqlite3.connect(database) as dst:
             src.backup(dst)
         src.close()

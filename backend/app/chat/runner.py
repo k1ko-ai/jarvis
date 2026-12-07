@@ -329,7 +329,7 @@ class ChatRunner:
         blocks, images, _ = ctx_builder.load_attachments(self.store, uploads, enforce)
 
         flags = json.loads(user_message.used_json or "{}")
-        notice = await self._explicit_memory(workspace, user_message.id, user_message.content, flags)
+        notice = await self._explicit_memory(workspace, user_message, flags)
         if notice is None:
             notice = await self._memory_command(workspace.id, user_message)
         memory_block = await self._recall(workspace.id, user_message.content)
@@ -399,15 +399,19 @@ class ChatRunner:
             await self.hub.broadcast({"type": "memory.written", "item": memory_event(result)})
 
     async def _explicit_memory(
-        self, workspace: Workspace, message_id: str, text: str, flags: dict[str, Any]
+        self, workspace: Workspace, user_message: Message, flags: dict[str, Any]
     ) -> str | None:
-        """An explicit "remember …" is written before the reply, so the reply can say what happened."""
+        """An explicit "remember …" is written before the reply, so the reply can say what happened.
+
+        The outcome is also kept on the owner's message (``memory_write``): later turns see it in
+        the history, so the model does not take back a true statement about it (F-3)."""
         if self.memory is None:
             return None
-        content = memory_extract.explicit_request(text)
+        content = memory_extract.explicit_request(user_message.content)
         if content is None:
             return None
         if flags.get("cg1_masked"):
+            await self._record_memory_write(user_message, flags, "rejected_client_data")
             return (
                 "<memory_notice>The owner asked to remember something, but the message contained client "
                 "identifiers (masked): NOT saved (CG-1). Tell the owner.</memory_notice>"
@@ -417,10 +421,10 @@ class ChatRunner:
             workspace,
             memory_extract.Candidate(content=content),
             "user_explicit",
-            message_id,
+            user_message.id,
             actor="user",
         )
-        await self.session.commit()
+        await self._record_memory_write(user_message, flags, result.action)
         await self._memory_written(result)
         outcome = {
             "created": "saved to long-term memory just now, in answer to this message (it was not "
@@ -437,6 +441,11 @@ class ChatRunner:
         what = "" if result.action.startswith("rejected") else f': "{content}"'
         notice = f"The owner asked to remember something{what}. Result: {outcome}."
         return f"<memory_notice>{notice}</memory_notice>"
+
+    async def _record_memory_write(self, user_message: Message, flags: dict[str, Any], action: str) -> None:
+        flags["memory_write"] = action
+        user_message.used_json = json.dumps(flags, ensure_ascii=False)
+        await self.session.commit()
 
     async def _previously_used(self, workspace_id: str, user_message: Message) -> list[MemoryItem]:
         """Memory entries the previous reply in this conversation was given."""

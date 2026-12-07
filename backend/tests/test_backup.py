@@ -314,6 +314,8 @@ def test_backup_restore_round_trip_preserves_all_counts(
         assert status["last_restore"]["ok"] is True and status["pending_restore"] is None
         kinds = sorted(i["kind"] for i in status["items"])
         assert kinds == ["manual", "pre_restore"]  # the replaced state is kept, encrypted
+        pre = next(i for i in status["items"] if i["kind"] == "pre_restore")
+        assert pre["verified"] is True  # F-5: checked like any other copy
         memory = client.get("/api/v1/memory", headers={**me.headers, "X-Workspace-Id": ws}).json()
         assert [i["content"] for i in memory["items"]] == ["Любимый чай зелёный"]
 
@@ -362,3 +364,31 @@ def test_restore_with_a_wrong_password_leaves_the_database_alone(
         assert state["ok"] is False and state["error"] == "backup_wrong_password"
     assert backup.pending_restore(data_dir) is None  # a failing restore does not loop
     assert json.loads(json.dumps(state))  # plain data for the status endpoint
+
+
+def test_a_pre_restore_copy_that_fails_its_check_stops_the_restore(
+    data_dir: Path, clock: FakeClock, secrets: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-5: the copy of the replaced state is verified before anything is replaced."""
+    with TestClient(_app(data_dir, clock, secrets)) as client:
+        me = pair_device(client, "Laptop")
+        ws = _seed(client, me)
+        _set_password(client, me)
+        item = client.post("/api/v1/backups", headers=me.headers).json()
+        client.post(
+            "/api/v1/memory",
+            json={"content": "Факт после бэкапа"},
+            headers={**me.headers, "X-Workspace-Id": ws},
+        )
+        client.post(f"/api/v1/backups/{item['id']}/restore", json={"pin": TEST_PIN}, headers=me.headers)
+    before = _counts(data_dir / "jarvis.db")
+
+    def broken_verify(path: Path, password: str) -> backup.BackupInfo:
+        raise backup.BackupError("backup_corrupt", "synthetic failure of the pre-restore copy")
+
+    monkeypatch.setattr(backup, "verify", broken_verify)
+    with TestClient(_app(data_dir, clock, secrets)) as client:
+        assert _counts(data_dir / "jarvis.db") == before  # nothing was replaced
+        state = client.app.state.runtime.restore_state  # type: ignore[attr-defined]
+        assert state["ok"] is False and state["error"] == "backup_corrupt"
+    assert backup.pending_restore(data_dir) is None

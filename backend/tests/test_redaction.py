@@ -56,6 +56,10 @@ def test_each_pattern_is_redacted(text: str, secret: str, label: str) -> None:
         "this_is_a_long_identifier_without_any_digits_inside",
         "git 3f786850e387550fdab836ed7e6dc881de23001b",
         "sk-short",
+        # F-4: JARVIS's own backup file names stay readable in the log
+        "backup=jarvis-20261207-094313-manual.jbak pre_restore=jarvis-20261207-094603-pre_restore.jbak",
+        "status jarvis-20261207-094313-manual.jbak.status.json",
+        "file pre-migration-20261206-233932-0002_phase2_chat.db",
     ],
 )
 def test_unrelated_text_is_kept(text: str) -> None:
@@ -94,3 +98,10 @@ def test_sensitive_keys_are_redacted_even_for_plain_values() -> None:
 )
 def test_is_sensitive_key(key: object, expected: bool) -> None:
     assert is_sensitive_key(key) is expected
+
+
+def test_a_backup_name_does_not_shield_what_is_around_it() -> None:
+    text = "card 4111111111111111 jarvis-20261207-094313-manual.jbak x-jarvis-20261207-094313-manual.jbak"
+    assert redact_text(text) == (
+        "card [REDACTED:card] jarvis-20261207-094313-manual.jbak x-jarvis-[REDACTED:card]-manual.jbak"
+    )
