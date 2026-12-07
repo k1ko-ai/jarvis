@@ -1,7 +1,7 @@
 # Phase 3 report — JARVIS 2.0 (Memory)
 
 Date: 2026-12-07 · Branch: `phase-3/memory` (commits `b807265`, `4356ad8`, `4549c66`) · Implemented by Claude on the owner's Zenbook (Windows 11), overnight, as the owner asked
-Status: **automated acceptance complete except criterion 5 (needs a live `fast` model). Owner checks R3-1…R3-12 all PASS (2026-12-07). Findings F-1, F-2 fixed and re-checked; F-3…F-5 fixed with tests; F-3 re-checked by the owner (PASS), F-5 not yet re-checked live (§9.1). PR #7**
+Status: **automated acceptance complete except criterion 5 (needs a live `fast` model). Owner checks R3-1…R3-12 all PASS (2026-12-07). Findings F-1, F-2 fixed and re-checked; F-3…F-5 fixed with tests; F-3 re-checked by the owner (PASS), F-5 not yet re-checked live (§9.1). PR #7 merged into `main` by the owner on 2026-12-07 (7803282)**
 
 ## 1. Summary
 
@@ -228,13 +228,13 @@ Findings after the checks, fixed on this branch:
 - **F-4 (minor, logs).** Redaction masks backup file names in the log: `jarvis-20261207-094313-manual.jbak` is logged as `jarvis-[REDACTED:card]-manual.jbak` (the date-time digits pass the card check) and the pre-restore name as `[REDACTED:secret].jbak`. Same over-masking as the request paths with ids in Phase 2. **Fix:** names of the exact shapes `jarvis-YYYYMMDD-HHMMSS-(daily|manual|pre_restore).jbak[.status.json]` and `pre-migration-YYYYMMDD-HHMMSS-<revision>.db` are left as they are; everything around them is still redacted, and a name glued to other text is not exempt. The Phase 2 finding about request paths stays open. Tests: `test_unrelated_text_is_kept` (three names), `test_a_backup_name_does_not_shield_what_is_around_it`.
 - **F-5 (defect, backups).** The copy "перед восстановлением" (`jarvis-20261207-094603-pre_restore.jbak`) is listed as "не проверялась": no status file is written for it, although §1 says every backup is checked right after it is written. It can be checked by hand with "Проверить". **Fix:** the restore now verifies the pre-restore copy right after writing it; if the check fails, the restore stops before the database is replaced and reports the error. Tests: `test_backup_restore_round_trip_preserves_all_counts` (the copy is `verified`), `test_a_pre_restore_copy_that_fails_its_check_stops_the_restore`.
 - After the F-3…F-5 fixes, `scripts\test.ps1`: backend pytest 448 passed, 6 skipped (live tests); ruff, mypy clean; vitest 22 passed; Playwright 108 passed; ALL TESTS PASSED. Each new test fails on the code before the fix.
-- **Flaky CI test (from Phase 2).** On PR #7 `test_cancel_one_run_keeps_partial_answer` failed once on Ubuntu (a second cancel got 202 instead of 404) and passed on the same commit elsewhere. Cause: the run was marked finished only after its session closed, so a cancel that came right after the reply was saved was still accepted. **Fix:** the run is marked finished at the moment the reply is saved, together with freeing the conversation. Test: `test_a_saved_reply_cannot_be_cancelled_while_the_run_winds_down` (fails on the old code every time). `scripts	est.ps1` after it: backend 449 passed, 6 skipped; vitest 22; Playwright 108; ALL TESTS PASSED.
+- **Flaky CI test (from Phase 2).** On PR #7 `test_cancel_one_run_keeps_partial_answer` failed once on Ubuntu (a second cancel got 202 instead of 404) and passed on the same commit elsewhere. Cause: the run was marked finished only after its session closed, so a cancel that came right after the reply was saved was still accepted. **Fix:** the run is marked finished at the moment the reply is saved, together with freeing the conversation. Test: `test_a_saved_reply_cannot_be_cancelled_while_the_run_winds_down` (fails on the old code every time). `scripts\test.ps1` after it: backend 449 passed, 6 skipped; vitest 22; Playwright 108; ALL TESTS PASSED.
 - Usage notes from the session, not defects: the owner twice typed an edit into the chat instead of the Память screen (a plain statement there is proposed for review, or not saved); in 14:34 the active entry was deleted instead of the pending duplicate, then the duplicate was confirmed. `dev.ps1` started a backend that stopped after ~15 s ("Shutting down" in the log, cause not found); the backend was then started directly, without a console window.
 
 ## 10. Next phase recommendation
 
 1. Optional: on the next restore, check that the pre-restore copy is listed as проверена (F-5 live).
-2. PR #7 `phase-3/memory` → `main` is open; the owner merges it when CI is green. Claude does not merge.
+2. Done: PR #7 `phase-3/memory` → `main` merged by the owner on 2026-12-07 (7803282), CI 10/10 green.
 3. Optional, with the owner's go-ahead, because it costs API money: a live run of acceptance 5 with the `fast` role (100-message synthetic dialogue).
 4. Next by D-07: **3M** (phone access and offline cache), then **3W** (web search lite), then **3L** (learning from ratings).
 

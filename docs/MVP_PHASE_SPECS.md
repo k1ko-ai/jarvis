@@ -168,3 +168,38 @@ Follow `docs/MEMORY_ARCHITECTURE.md` exactly.
 5. No uncontrolled growth: a 100-message casual dialogue produces ≤ 5 active items, and repeated facts create no duplicates.
 6. Secrets are never stored.
 7. A backup→restore round-trip preserves all counts, and a wrong password gives a clear error.
+
+## PHASE 3M — MOBILE ACCESS (work order, D-07, D-08)
+
+Scope and acceptance are in DEVELOPMENT_ROADMAP.md (Phase 3M) and SECURITY_ARCHITECTURE.md §2a–2c. This is the work order. Owner choices still open are marked **[owner]**; until the owner answers, the safest default shown is used.
+
+**Already there (Phases 1–3), reused as is:** per-device tokens, sessions, PIN with throttling and auto-lock; device list, rename and revoke (sessions and WebSockets dropped at once); Origin/Host allow-lists from config; backend bound to 127.0.0.1; `client_msg_id` de-duplication for chat messages; live updates over one WebSocket per tab; Emergency Stop; phone layout 390×844 checked by Playwright.
+
+### Part 1 — pairing and access over Tailscale
+- **Pairing code:** `POST /api/v1/devices/pairing` (unlocked session + PIN) issues a code: single use, 5 minutes, at most one live code (a new one cancels the old). It is exchanged by the existing `POST /auth/bootstrap`; launch codes keep working. Audit `device.pairing_issued`, `auth.bootstrap`.
+- **Settings → Devices → «Добавить устройство»:** QR with the link `https://<laptop>.<tailnet>.ts.net/#pair=<code>`, the code in text, a 5-minute countdown. QR is drawn in the browser by one new frontend dependency (MIT licence, works without network). The phone asks for a device name, then for the PIN.
+- **Tailnet address in config:** one setting `JARVIS_TAILNET_HOST` (e.g. `zenbook.tail1234.ts.net`) adds `https://<host>` to the allowed origins and `<host>` to the allowed hosts. Never hardcoded; empty = phone access off.
+- **Exposure guard:** `scripts\tailscale-check.ps1` reads `tailscale serve status --json` and `tailscale funnel status`; it fails on Funnel, on any target other than `http://127.0.0.1:<port>`, and on a backend not bound to loopback. `/health` gains `remote_access: off | tailnet`. A config test keeps `0.0.0.0` impossible without `JARVIS_ALLOW_NON_LOOPBACK`.
+- **Revoke ≤ 1 s:** already true for sessions; a test measures it, and the phone shows «Устройство отключено» and goes to the pairing screen.
+- **PWA:** web manifest (name, icons, standalone, theme), service worker that caches only the app shell (HTML, JS, CSS, fonts, icons), never API responses. «Установить на экран» hint for iPhone and Android.
+- **The owner's phone is an iPhone (17 Pro Max, answered 2026-12-07).** The PWA is installed from Safari (Поделиться → «На экран „Домой“»); its storage is kept as long as the icon stays (Safari tabs alone may lose site data after 7 days without use, so the offline cache is offered only in the installed app). Tailscale for iOS with «VPN On Demand». Checks run in Playwright WebKit at the iPhone 17 Pro Max viewport besides Chromium 390×844.
+- **Live sync check:** a message sent from one device appears on another without reload (two-client test).
+
+### Part 2 — offline mode on the phone
+- **Encrypted cache** in IndexedDB (AES-256-GCM via WebCrypto). Key = PBKDF2-SHA-256 (600 000 iterations) of the PIN and a random per-device salt, kept only in memory while unlocked. Contents: the last 20 conversations of workspaces **without** `contains_client_pii`, tasks, the memory list read-only. Never: PII workspaces, secrets, attachments, audit log.
+- **[owner] PIN length for the offline cache.** A 4-digit PIN has 10 000 values: a stolen phone's cache can be opened by trying them all in minutes, whatever the iteration count. Default: the offline cache is on only with a PIN of **6 digits or more**; with a shorter PIN the phone works online only and Settings says why.
+- **Outbox:** only new chat messages and new tasks, each with a ULID `client_msg_id` made on the phone; sent in order once the laptop is reachable; statuses «в очереди» → «отправлено» → «ответ получен». Tasks gain `client_task_id` (migration `0004_phase3m_mobile`, unique; a repeat returns the stored task).
+- **Never queued:** approvals, Emergency Stop, settings, PIN, devices, memory edits, anything above L1. Offline these buttons say «нужна связь с ноутбуком».
+- **Banner** «Ноутбук недоступен — работаю офлайн» when `/health` fails; automatic retry with back-off.
+- **Wipe:** after 5 wrong PINs in a row, on 401 `device_revoked` at the next contact, after 30 days without contact, and by «Выйти и стереть данные».
+
+### Part 3 — autostart, power, portability
+- **`scripts\install-autostart.ps1`:** a Task Scheduler task "At startup" under the owner's account, restart every minute up to 3 times, no admin rights for JARVIS itself; `scripts\uninstall-autostart.ps1` removes it. The backend serves the built frontend, so one process is enough.
+- **[owner] Start before Windows sign-in.** Running "whether the user is logged on or not" needs the owner's Windows password stored in the task by Windows, and the API keys in Windows Credential Manager may not be readable before sign-in (D-08 fallback). Default: try "at startup" first; if keys are not readable then, fall back to "at sign-in" and record it in the report.
+- **Power:** `scripts\power-settings.ps1` shows the current values and, only when the owner runs it, sets: no sleep on AC power, closing the lid on AC does nothing. Nothing is changed silently.
+- **Owner checklist** `docs/phase-reports/phase-3m-owner-steps.md`: Tailscale on the laptop (unattended mode) and on the phone, `tailscale serve`, `JARVIS_TAILNET_HOST`, pairing, PWA install, autostart, power.
+- **Portability (acceptance 10):** a CI job on Ubuntu creates data, makes a backup, restores it into a fresh data folder, starts the backend and compares `/health`, row counts and the device list.
+
+**Order of work:** Part 1 → owner checks on the real phone → Part 2 → owner checks → Part 3 → owner checks → report `docs/phase-reports/phase-3m.md`, PR `phase-3m/mobile` → `main` (the owner merges).
+
+**Tests:** backend pytest for pairing (single use, 5 min, one live code), tailnet allow-list, revoke timing, `client_task_id` idempotency, exposure guard; vitest for the crypto cache (wrong PIN cannot read, wipe rules, PII never cached) and the outbox (order, exactly once, never-queued actions); Playwright phone project for pairing, offline banner, queued messages delivered after reconnect; CI job for the Linux restore. Acceptance 1, 2 and 9 need the real phone and the laptop and are owner checks.

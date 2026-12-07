@@ -2,7 +2,7 @@
 
 Snapshot of the owner's manual acceptance checks, to resume after a break.
 The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9) and
-[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-07, 16:00.
+[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-07, 17:30.
 
 ## Pull requests
 
@@ -10,7 +10,7 @@ The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9
 |----|---------|-------|
 | #5 | Phase 2: AI chat, providers, reports | merged into `main` |
 | #6 | Fixes found in R2 (R2-6 truncated replies, R2-14 offline chat), live test fix, R1/R2 results | merged into `main` (58fbcec) |
-| #7 | Phase 3 (Memory), branch `phase-3/memory` | open; the owner merges it when CI is green, not Claude |
+| #7 | Phase 3 (Memory), branch `phase-3/memory` | merged into `main` by the owner (7803282) |
 
 ## R3 (Phase 3): finished
 
