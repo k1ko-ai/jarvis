@@ -315,6 +315,20 @@ def test_ordinary_messages_are_not_commands(text: str) -> None:
     assert commands.forget_request(text) is None
     assert commands.recall_request(text) is None
     assert commands.outdated_request(text) is None
+    assert commands.is_command(text) is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Забудь про отчёты для Альфы.",
+        "Что ты помнишь про отчёты?",
+        "Это устарело",
+        "Forget the Alpha reports",
+    ],
+)
+def test_memory_commands_are_recognised_as_commands(text: str) -> None:
+    assert commands.is_command(text) is True
 
 
 # ---------------------------------------------------------------- chat commands

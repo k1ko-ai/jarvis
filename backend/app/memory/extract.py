@@ -87,8 +87,9 @@ memory. Be strict: most messages contain nothing worth keeping, and then you ret
 Keep only durable information about the owner, their work, people and projects that will
 matter in later conversations: stable facts, preferences, standing instructions, decisions,
 dated events. Do NOT keep: passing states or moods ("I'm tired"), hypotheticals, questions,
-requests addressed to JARVIS, greetings, anything copied from documents, passwords or keys,
-card or document numbers, or personal details of third parties without a work reason.
+requests addressed to JARVIS (including requests to remember, forget or correct memory),
+greetings, anything copied from documents, passwords or keys, card or document numbers,
+or personal details of third parties without a work reason.
 
 Return only a JSON array (no prose) of at most 3 objects:
 {"content": one self-contained sentence in the message's language, written about the owner

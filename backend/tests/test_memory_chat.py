@@ -197,6 +197,48 @@ def test_implicit_facts_come_from_the_fast_role(
     assert roles == [("fast",)]
 
 
+def test_memory_commands_are_never_mined_for_new_memory(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory, data_dir: Path
+) -> None:
+    """R3-9 finding: "Забудь про …" was stored by the fast role as a new "decision"."""
+    setup_chat(app_client, me, with_backup=False)
+    add_provider(app_client, me, "mini")
+    set_role(app_client, me, "fast", provider_id="mini", model="mini-small")
+    # Whoever asks the fast model first gets this answer: only the last, ordinary message may.
+    extracted = [{"content": "Владелец ведёт бухгалтерию в 1С", "kind": "fact", "confidence": 0.9}]
+    factory.scripts["mini"].append(FakeTurn(text=json.dumps(extracted, ensure_ascii=False)))
+    conversation = new_conversation(app_client, me, ws_id)
+    _ask(app_client, me, ws_id, conversation, "Запомни, что отчёты для Альфы я делаю в Excel")
+    for command in (
+        "Забудь про отчёты для Альфы",
+        "Что ты помнишь про отчёты?",
+        "Это устарело",
+        "Unut Alfa hisobotlarini",
+        "Forget the Alpha reports",
+    ):
+        _ask(app_client, me, ws_id, conversation, command)
+    _ask(app_client, me, ws_id, conversation, "Бухгалтерию я веду в 1С")
+    wait_until(lambda: len(_items(data_dir)) == 2)
+
+    assert [(c, src) for c, _, src, _ in _items(data_dir)] == [
+        ("отчёты для Альфы я делаю в Excel", "user_explicit"),
+        ("Владелец ведёт бухгалтерию в 1С", "user_implicit"),
+    ]
+    asked = [r.messages[-1].content for r in factory.requests("mini")]
+    assert len(asked) == 1 and "Бухгалтерию я веду в 1С" in str(asked[0])
+
+
+def test_a_new_explicit_entry_is_not_reported_as_already_saved(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    """R3-3 finding: the reply said "Это уже сохранено" for an entry written by this message."""
+    setup_chat(app_client, me, with_backup=False)
+    _ask(app_client, me, ws_id, new_conversation(app_client, me, ws_id), "Запомни: офис открывается в 9")
+    system = factory.requests("primary")[0].system
+    assert "saved to long-term memory just now" in system
+    assert "do not say it was already saved" in system
+
+
 def test_casual_message_without_fast_role_calls_no_extra_model(
     app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory, data_dir: Path
 ) -> None:

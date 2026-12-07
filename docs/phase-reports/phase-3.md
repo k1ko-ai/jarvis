@@ -1,7 +1,7 @@
 # Phase 3 report — JARVIS 2.0 (Memory)
 
 Date: 2026-12-07 · Branch: `phase-3/memory` (commits `b807265`, `4356ad8`, `4549c66`) · Implemented by Claude on the owner's Zenbook (Windows 11), overnight, as the owner asked
-Status: **automated acceptance complete except criterion 5 (needs a live `fast` model) — waiting for the owner's backup password and manual checks R3-1…R3-12**
+Status: **automated acceptance complete except criterion 5 (needs a live `fast` model). Owner checks: R3-1…R3-4, R3-9, R3-11 PASS; two findings fixed (§9.1); R3-5…R3-8, R3-10, R3-12 to do**
 
 ## 1. Summary
 
@@ -195,9 +195,30 @@ Use synthetic data only (CG-1). The Russian step-by-step version is in `phase-3-
 | R3-11 | Settings → Резервные копии: set **your own** backup password (≥ 12 characters) with the PIN; write it down separately; "Создать копию сейчас" | "Копия создана и проверена"; the file is in `.jarvis-data\backups` |
 | R3-12 | "Восстановить" on that copy with the PIN → restart the backend | Data as at the backup; Emergency Stop is on; a "перед восстановлением" copy is listed; Resume with the PIN |
 
+### 9.1 Results so far (owner, 2026-12-07, 04:39–05:40 local time)
+
+Evidence: the owner's photos of the screen, and a read-only look at `.jarvis-data` (no row was changed).
+
+| # | Result | Evidence |
+|---|--------|----------|
+| R3-1 | PASS | `scripts\test.ps1`: Playwright `108 passed`, `ALL TESTS PASSED` |
+| R3-2 | PASS | Migration `0003_phase3_memory` applied; `pre-migration-20261206-233932-0002_phase2_chat.db` exists; `/health` → `memory.available: true`, `embedder: ready` |
+| R3-3 | PASS, with finding F-1 | One `user_explicit` entry, `active`; the Память screen shows it as ✅ факт, confidence 1.0 |
+| R3-4 | PASS | New chat: "Вы делаете отчёты для Альфы в Excel"; the reply's `used.memory` holds that entry |
+| R3-9 | PASS, with finding F-2 | The card listed the entry and changed nothing until "Удалить" was pressed; after it the entry is `deleted` and has no vector |
+| R3-11 | PASS | `jarvis-20261206-234119-manual.jbak`, status `verified: true` |
+| R3-5…R3-8, R3-10, R3-12 | not run yet | The fact was deleted in R3-9, so R3-5 starts with a new "Запомни" |
+
+Findings, both fixed on this branch after the checks:
+
+- **F-1 (wording).** For a new entry the reply said "Это уже сохранено… Повторно сохранять не буду", as if the fact had been there before. The memory notice for a new entry now says that it was saved just now and must not be reported as already saved.
+- **F-2 (defect).** After "Забудь про отчёты для Альфы" the `fast` role stored the command itself as a new `user_implicit` "decision" with confidence 1.0, `active`. It appeared 9 s after the reply, so the forget card did not list it, and pressing "Удалить" left it behind; the owner deleted it on the Память screen. Learning after a reply now skips the memory commands ("забудь / unut / forget", "что ты помнишь / nimani eslaysan / what do you remember", "устарело / bu eskirdi / that's outdated"), as it already skipped "remember". The extraction prompt also names these requests. Tests: `test_memory_commands_are_never_mined_for_new_memory` (fails on the old code: the `fast` model was called 4 times instead of 1), `test_a_new_explicit_entry_is_not_reported_as_already_saved`, `test_memory_commands_are_recognised_as_commands`.
+- After the fix, `scripts\test.ps1`: backend pytest 442 passed, 6 skipped (live tests); ruff, mypy clean; vitest 22 passed; Playwright 108 passed; `ALL TESTS PASSED`.
+- Implicit entries stated plainly still get confidence 1.0 and become `active`, as designed (D-16). The fix is that commands are no longer mined, not a lower confidence.
+
 ## 10. Next phase recommendation
 
-1. The owner restarts the backend on this branch (migration 0003 runs, with a pre-migration copy of the current database). Then the owner sets the backup password and runs R3-1…R3-12.
+1. The owner restarts the backend, so it runs the F-1/F-2 fixes, and runs the remaining checks R3-5…R3-8, R3-10, R3-12 (step-by-step in `phase-3-owner-steps.md`).
 2. The owner checks CI on GitHub and opens the PR `phase-3/memory` → `main` when satisfied. Claude does not merge.
 3. Optional, with the owner's go-ahead, because it costs API money: a live run of acceptance 5 with the `fast` role (100-message synthetic dialogue).
 4. Next by D-07: **3M** (phone access and offline cache), then **3W** (web search lite), then **3L** (learning from ratings).

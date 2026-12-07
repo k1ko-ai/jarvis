@@ -28,7 +28,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.clock import new_id, now_iso, parse_iso
 from app.db.models import MemoryItem, Workspace
-from app.memory import extract, scan
+from app.memory import commands, extract, scan
 from app.memory.crypto import STEM_STOP, DecryptError, MemoryCipher, words
 from app.memory.embedder import Embedder
 from app.memory.extract import Candidate
@@ -393,6 +393,8 @@ class MemoryService:
             return []
         if extract.explicit_request(message_text) is not None:
             return []  # written before the reply (ChatRunner), so the reply could confirm it
+        if commands.is_command(message_text):
+            return []  # "forget / outdated / what do you remember" is about memory, not new knowledge
         results: list[WriteResult] = []
         try:
             for candidate in await extract.extract_candidates(

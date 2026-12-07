@@ -423,8 +423,9 @@ class ChatRunner:
         await self.session.commit()
         await self._memory_written(result)
         outcome = {
-            "created": "saved to long-term memory",
-            "superseded": "saved; it replaces an older entry, which is kept as history",
+            "created": "saved to long-term memory just now, in answer to this message (it was not "
+            "there before): confirm that you have saved it; do not say it was already saved",
+            "superseded": "saved just now; it replaces an older entry, which is kept as history",
             "duplicate": "already in memory (not duplicated)",
             "pending_review": "saved for the owner's review",
             "rejected_secret": "NOT saved: it looks like a secret (password, key or card number); "

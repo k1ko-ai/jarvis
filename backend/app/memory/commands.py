@@ -102,3 +102,9 @@ def outdated_request(text: str) -> str | None:
         return ""
     match = _OUTDATED_TOPIC.match(stripped)
     return _clean(match.group("t")) if match else None
+
+
+def is_command(text: str) -> bool:
+    """True for "forget", "what do you remember" and "outdated". Such a message is handled by the
+    chat runner and is never mined for new memory: that would store the command itself."""
+    return any(f(text) is not None for f in (forget_request, recall_request, outdated_request))
