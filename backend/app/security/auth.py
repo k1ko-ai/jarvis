@@ -76,6 +76,24 @@ class LaunchCodes:
                 del self._codes[key]
 
 
+class PairingCodes(LaunchCodes):
+    """Codes for "Add device" (Phase 3M): single use, short-lived, at most one live code.
+
+    Issuing a new code cancels the previous one, so a QR left on the screen or in a photo
+    stops working as soon as the owner asks for another."""
+
+    def issue(self) -> str:
+        self._codes.clear()
+        return super().issue()
+
+    def cancel(self) -> None:
+        self._codes.clear()
+
+    @property
+    def ttl_s(self) -> float:
+        return self._ttl_s
+
+
 @dataclass
 class Session:
     token_hash: str

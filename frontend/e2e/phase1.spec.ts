@@ -298,6 +298,11 @@ test("devices: a second device is renamed, then revoked and signed out in real t
   await expect(phone.getByText("Устройство отозвано")).toBeVisible();
   await expect(devices.locator(".device", { hasText: "Телефон" })).toContainText("Отозвано");
   await phone.context().close();
+
+  // Phase 3M: "Add device" asks for the PIN first (the full pairing flow is in phase3m.spec.ts).
+  await cov.click(devices.getByRole("button", { name: "+ Добавить устройство" }));
+  await expect(modal().getByRole("button", { name: "Получить код" })).toBeDisabled();
+  await cov.click(modal().getByRole("button", { name: "Закрыть" }));
 });
 
 test("activity lists audit events", async () => {

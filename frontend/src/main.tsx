@@ -17,6 +17,13 @@ import "./styles/app.css";
 
 const queryClient = createQueryClient();
 
+// Phase 3M: the installed app (iPhone Home Screen) keeps its shell; API data is never cached here.
+if (import.meta.env.PROD && "serviceWorker" in navigator && window.isSecureContext && /^https?:$/.test(window.location.protocol)) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>

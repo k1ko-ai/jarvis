@@ -1,12 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, onAuthError, setSessionToken } from "../api/client";
 import type { SessionInfo } from "../api/types";
+import { isIosBrowserTab } from "../lib/ios";
 import { platform } from "../platform";
 
 export type AuthState =
   | { kind: "connecting" }
   | { kind: "offline" }
   | { kind: "unpaired"; reason: "new" | "revoked" | "invalid_link" }
+  // A pairing link opened in a Safari tab on iPhone: kept unused for the Home Screen app (Phase 3M).
+  | { kind: "unpaired"; reason: "install_first"; link: string }
   | { kind: "pin_login" }
   | { kind: "pin_setup" }
   | { kind: "locked" }
@@ -23,6 +26,8 @@ interface AuthApi {
   lock(): Promise<void>;
   setAutoLockMinutes(minutes: number): void;
   signOutRevoked(): void;
+  /** Pair this browser with a pasted pairing link or code; throws if it is invalid or used. */
+  pairWith(linkOrCode: string): Promise<void>;
 }
 
 const AuthContext = createContext<AuthApi | null>(null);
@@ -37,32 +42,41 @@ function guessDeviceName(): string {
   return "Browser";
 }
 
-function takeLaunchCode(): string | null {
-  const match = window.location.hash.match(/launch=([A-Za-z0-9_-]+)/);
+function takeLaunchCode(): { code: string; kind: "launch" | "pair" } | null {
+  // #launch=… from the backend console, #pair=… from Settings → Devices → Add device (Phase 3M).
+  const match = window.location.hash.match(/(launch|pair)=([A-Za-z0-9_-]+)/);
   if (!match) return null;
   // Remove the code from the address bar and history right away.
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  return match[1];
+  return { code: match[2], kind: match[1] as "launch" | "pair" };
 }
 
-// StrictMode runs effects twice; a launch code must be exchanged exactly once.
-let launchExchange: Promise<"paired" | "invalid" | "none"> | null = null;
+function bootstrap(code: string): Promise<void> {
+  return api<{ device_id: string; device_token: string }>("/auth/bootstrap", {
+    method: "POST",
+    auth: false,
+    body: { code, device_name: guessDeviceName() },
+  }).then((result) => platform.writeDeviceToken(result.device_token));
+}
 
-function exchangeLaunchCode(): Promise<"paired" | "invalid" | "none"> {
+type Exchange = { result: "paired" | "invalid" | "none" } | { result: "install_first"; link: string };
+
+// StrictMode runs effects twice; a launch code must be exchanged exactly once.
+let launchExchange: Promise<Exchange> | null = null;
+
+function exchangeLaunchCode(): Promise<Exchange> {
   if (!launchExchange) {
-    const code = takeLaunchCode();
-    launchExchange = !code
-      ? Promise.resolve("none")
-      : api<{ device_id: string; device_token: string }>("/auth/bootstrap", {
-          method: "POST",
-          auth: false,
-          body: { code, device_name: guessDeviceName() },
-        })
-          .then((result) => {
-            platform.writeDeviceToken(result.device_token);
-            return "paired" as const;
-          })
-          .catch(() => "invalid" as const);
+    const taken = takeLaunchCode();
+    if (!taken) {
+      launchExchange = Promise.resolve({ result: "none" });
+    } else if (taken.kind === "pair" && isIosBrowserTab() && !platform.readDeviceToken()) {
+      // Pairing here would bind Safari, not the Home Screen app: keep the code for the app.
+      launchExchange = Promise.resolve({ result: "install_first", link: `${window.location.origin}/#pair=${taken.code}` });
+    } else {
+      launchExchange = bootstrap(taken.code)
+        .then(() => ({ result: "paired" as const }))
+        .catch(() => ({ result: "invalid" as const }));
+    }
   }
   return launchExchange;
 }
@@ -109,9 +123,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    void exchangeLaunchCode().then(async (result) => {
+    void exchangeLaunchCode().then(async (exchange) => {
       if (cancelled) return;
-      if (result === "invalid" && !platform.readDeviceToken()) {
+      if (exchange.result === "install_first") {
+        setState({ kind: "unpaired", reason: "install_first", link: exchange.link });
+        return;
+      }
+      if (exchange.result === "invalid" && !platform.readDeviceToken()) {
         setState({ kind: "unpaired", reason: "invalid_link" });
         return;
       }
@@ -125,7 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // A launch link pasted into an already open tab only changes the hash: pair again.
   useEffect(() => {
     const onHash = () => {
-      if (/launch=/.test(window.location.hash)) {
+      if (/(?:launch|pair)=/.test(window.location.hash)) {
         launchExchange = null;
         setState({ kind: "connecting" });
         setAttempt((n) => n + 1);
@@ -197,6 +215,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         platform.clearDeviceToken();
         setSessionToken(null);
         setState({ kind: "unpaired", reason: "revoked" });
+      },
+      pairWith: async (code) => {
+        await bootstrap(code);
+        await openSession();
       },
     }),
     [state, deviceId, autoLockMinutes, openSession, lock],

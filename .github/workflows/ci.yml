@@ -62,7 +62,7 @@ jobs:
         run: npm run build
 
   e2e:
-    name: End-to-end (desktop + phone viewport)
+    name: End-to-end (desktop, phone viewport, iPhone WebKit)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -82,7 +82,7 @@ jobs:
         working-directory: frontend
         run: |
           npm install
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
       - name: Build and run Playwright
         working-directory: frontend
         env:

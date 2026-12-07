@@ -8,6 +8,7 @@ so the backend behaves the same no matter which folder it is started from.
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from pathlib import Path
 from typing import Annotated, Literal
@@ -34,6 +35,11 @@ DEFAULT_ALLOWED_ORIGINS = [
 ]
 DEFAULT_ALLOWED_HOSTS = ["127.0.0.1:*", "localhost:*"]
 
+# The laptop's name in the owner's tailnet, as `tailscale serve` publishes it (Phase 3M).
+TAILNET_HOST_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.ts\.net$"
+)
+
 
 def resolve_repo_path(path: Path) -> Path:
     """Return an absolute path; relative paths are taken from the repository root."""
@@ -55,6 +61,9 @@ class Settings(BaseSettings):
     allow_non_loopback: bool = False
     allowed_origins: StrList = Field(default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS))
     allowed_hosts: StrList = Field(default_factory=lambda: list(DEFAULT_ALLOWED_HOSTS))
+    # Phase 3M: the laptop's tailnet name (e.g. zenbook.tail1234.ts.net). Set = the phone can reach
+    # JARVIS through `tailscale serve` (HTTPS inside the tailnet only); empty = phone access off.
+    tailnet_host: str | None = None
     launch_url_base: str | None = None  # where the launch link points; default http://127.0.0.1:<port>
     launch_code_ttl_s: int = Field(default=300, ge=10, le=3600)
     session_ttl_hours: int = Field(default=12, ge=1, le=168)
@@ -79,6 +88,23 @@ class Settings(BaseSettings):
             return [item.strip() for item in text.split(",") if item.strip()]
         return value
 
+    @field_validator("tailnet_host", mode="before")
+    @classmethod
+    def _check_tailnet_host(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("tailnet_host must be a host name")
+        text = value.strip().lower().rstrip(".")
+        if not text:
+            return None
+        if not TAILNET_HOST_RE.fullmatch(text):
+            raise ValueError(
+                "tailnet_host must be the laptop's MagicDNS name ending in .ts.net, "
+                "without https:// or a port (e.g. zenbook.tail1234.ts.net)"
+            )
+        return text
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:
@@ -92,6 +118,18 @@ class Settings(BaseSettings):
     @property
     def database_path(self) -> Path:
         return self.data_dir / "jarvis.db"
+
+    def effective_allowed_origins(self) -> list[str]:
+        extra = [f"https://{self.tailnet_host}"] if self.tailnet_host else []
+        return [*self.allowed_origins, *extra]
+
+    def effective_allowed_hosts(self) -> list[str]:
+        extra = [self.tailnet_host, f"{self.tailnet_host}:443"] if self.tailnet_host else []
+        return [*self.allowed_hosts, *extra]
+
+    def pairing_url_base(self) -> str:
+        """Where a pairing link points: the tailnet address when phone access is set up."""
+        return f"https://{self.tailnet_host}" if self.tailnet_host else self.effective_launch_url_base()
 
     def effective_launch_url_base(self) -> str:
         return (self.launch_url_base or f"http://{LOOPBACK_HOST}:{self.port}").rstrip("/")

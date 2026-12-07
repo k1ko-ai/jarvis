@@ -7,6 +7,7 @@ so a phone needs a single URL (D-07).
 from __future__ import annotations
 
 import asyncio
+import mimetypes
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -130,6 +131,7 @@ def _default_embedder(settings: Settings) -> Embedder | None:
 
 
 def _mount_frontend(app: FastAPI, dist: Path) -> None:
+    mimetypes.add_type("application/manifest+json", ".webmanifest")  # PWA (Phase 3M)
     index = dist / "index.html"
     root = dist.resolve()
 
@@ -141,6 +143,10 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
             raise ApiError(404, "not_found", "Frontend is not built; run npm run build in frontend/")
         candidate = (root / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(root):
+            if path == "sw.js":  # the service worker must update as soon as a new build is served
+                return FileResponse(
+                    candidate, media_type="text/javascript", headers={"Cache-Control": "no-cache"}
+                )
             return FileResponse(candidate)
         return FileResponse(index, headers={"Cache-Control": "no-store"})
 
@@ -249,8 +255,8 @@ def create_app(
     )
     app.add_middleware(
         OriginHostMiddleware,
-        allowed_origins=resolved.allowed_origins,
-        allowed_hosts=resolved.allowed_hosts,
+        allowed_origins=resolved.effective_allowed_origins(),
+        allowed_hosts=resolved.effective_allowed_hosts(),
     )
     install_error_handlers(app)
     app.state.settings = resolved

@@ -53,7 +53,7 @@ export default function App() {
     case "offline":
       return <ConnectingScreen offline={state.kind === "offline"} onRetry={retry} />;
     case "unpaired":
-      return <UnpairedScreen reason={state.reason} />;
+      return <UnpairedScreen reason={state.reason} link={"link" in state ? state.link : undefined} />;
     case "pin_login":
       return <PinLoginScreen />;
     case "pin_setup":

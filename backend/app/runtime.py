@@ -16,9 +16,11 @@ from app.core.runs import RunRegistry
 from app.llm.factory import build_provider
 from app.memory.service import MemoryService
 from app.platform.secrets import SecretStore
-from app.security.auth import Clock, LaunchCodes, PinThrottle, SessionStore
+from app.security.auth import Clock, LaunchCodes, PairingCodes, PinThrottle, SessionStore
 from app.services.llm_registry import LLMRegistry, ProviderFactory
 from app.ws.hub import Hub
+
+PAIRING_CODE_TTL_S = 300  # "Add device": 5 minutes, single use (SECURITY_ARCHITECTURE §2a)
 
 
 @dataclass
@@ -30,6 +32,7 @@ class Runtime:
     clock: Clock = time.monotonic
     provider_factory: ProviderFactory = build_provider
     launch_codes: LaunchCodes = field(init=False)
+    pairing_codes: PairingCodes = field(init=False)
     sessions: SessionStore = field(init=False)
     pin_throttle: PinThrottle = field(init=False)
     llm: LLMRegistry = field(init=False)
@@ -50,6 +53,7 @@ class Runtime:
 
     def __post_init__(self) -> None:
         self.launch_codes = LaunchCodes(self.settings.launch_code_ttl_s, self.clock)
+        self.pairing_codes = PairingCodes(PAIRING_CODE_TTL_S, self.clock)
         self.sessions = SessionStore(self.settings.session_ttl_hours * 3600, self.clock)
         self.pin_throttle = PinThrottle(clock=self.clock)
         self.llm = LLMRegistry(self.secrets, self.provider_factory)

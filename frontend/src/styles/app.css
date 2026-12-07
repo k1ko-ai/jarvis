@@ -145,6 +145,9 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .feed__item--deny .feed__action { color: var(--danger); }
 
 .device-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.pairing { justify-items: center; text-align: center; }
+.qr { display: block; width: min(232px, 70vw); height: auto; border-radius: 8px; }
+.steps { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
 .device { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .device--revoked { opacity: .55; }
 .device__name { font-weight: 500; }

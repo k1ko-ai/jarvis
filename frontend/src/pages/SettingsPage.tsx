@@ -12,6 +12,8 @@ import { useErrorText, useToast } from "../components/Toasts";
 import { setLanguage } from "../i18n";
 import { useFormatDate } from "../lib/format";
 import { WorkspaceForm, type WorkspaceDraft } from "../workspace/WorkspaceForm";
+import { isIosBrowserTab } from "../lib/ios";
+import { AddDeviceDialog } from "./AddDeviceDialog";
 
 const FALLBACK_ZONES = ["Asia/Tashkent", "Asia/Dubai", "Europe/Moscow", "Europe/Istanbul", "Europe/Berlin", "Europe/London", "UTC", "America/New_York"];
 
@@ -175,6 +177,7 @@ function DevicesSection() {
   const devices = useDevices();
   const [renaming, setRenaming] = useState<Device | null>(null);
   const [revoking, setRevoking] = useState<Device | null>(null);
+  const [adding, setAdding] = useState(false);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["devices"] });
 
   const revoke = useMutation({
@@ -189,7 +192,11 @@ function DevicesSection() {
 
   return (
     <section className="panel" aria-labelledby="dev-title">
-      <h2 id="dev-title">{t("settings.devices")}</h2>
+      <div className="page__head">
+        <h2 id="dev-title">{t("settings.devices")}</h2>
+        <button type="button" className="btn btn--small" disabled={!devices.data} onClick={() => setAdding(true)}>+ {t("settings.addDevice")}</button>
+      </div>
+      {isIosBrowserTab() && <p className="muted small">{t("settings.installIos")}</p>}
       <ul className="device-list">
         {devices.data?.items.map((device) => (
           <li key={device.id} className={device.revoked_at ? "device device--revoked" : "device"}>
@@ -208,7 +215,12 @@ function DevicesSection() {
           </li>
         ))}
       </ul>
-      <p className="muted small">{t("settings.addDeviceLater")}</p>
+      {adding && (
+        <AddDeviceDialog
+          knownIds={(devices.data?.items ?? []).map((d) => d.id)}
+          onClose={() => { setAdding(false); void refresh(); }}
+        />
+      )}
       {renaming && <RenameDialog device={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); void refresh(); }} />}
       {revoking && (
         <ConfirmDialog
