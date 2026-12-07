@@ -3,6 +3,7 @@ Emergency Stop, CG-1, secrets, feedback, tools and attachments. Synthetic data o
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 import time
@@ -14,6 +15,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from app.chat.runner import ChatRunner
 from app.llm.fake import FakeTurn
 from app.llm.types import ToolCall, Usage
 from app.main import create_app
@@ -483,6 +485,28 @@ def test_cancel_one_run_keeps_partial_answer(
     assert app_client.post(f"/api/v1/runs/{posted['run_id']}/cancel", headers=me.headers).status_code == 202
     reply = wait_reply(app_client, me, ws_id, conversation, posted["assistant_message_id"])
     assert reply["status"] == "cancelled" and reply["content"].startswith("partial")
+    assert app_client.post(f"/api/v1/runs/{posted['run_id']}/cancel", headers=me.headers).status_code == 404
+
+
+def test_a_saved_reply_cannot_be_cancelled_while_the_run_winds_down(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once the reply is saved, a cancel by id is refused at once, not only after the run ends.
+    CI once accepted it in that gap: the run was marked finished only after its session closed."""
+    original_emit = ChatRunner.emit
+
+    async def slow_done(self: ChatRunner, event: dict[str, Any]) -> None:
+        if event.get("type") == "chat.done":
+            await asyncio.sleep(0.5)  # the reply is saved, the run has not ended yet
+        await original_emit(self, event)
+
+    monkeypatch.setattr(ChatRunner, "emit", slow_done)
+    setup_chat(app_client, me, with_backup=False)
+    factory.scripts["primary"].append(FakeTurn(text="Short answer"))
+    conversation = new_conversation(app_client, me, ws_id)
+    posted = send(app_client, me, ws_id, conversation, "Hello").json()
+    reply = wait_reply(app_client, me, ws_id, conversation, posted["assistant_message_id"])
+    assert reply["status"] == "done"
     assert app_client.post(f"/api/v1/runs/{posted['run_id']}/cancel", headers=me.headers).status_code == 404
 
 

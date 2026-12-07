@@ -202,6 +202,15 @@ async def _learn(runtime: Runtime, spec: RunSpec) -> None:
             await runtime.hub.broadcast({"type": "memory.written", "item": memory_event(result)})
 
 
+def _reply_saved(runtime: Runtime, spec: RunSpec) -> None:
+    """The reply is saved: the conversation is free and the run is no longer cancellable by id.
+
+    Both happen at once, before any other request can see the saved reply; marking the run
+    finished only after the session closed let a cancel in between still be accepted."""
+    runtime.active_conversations.pop(spec.conversation_id, None)
+    runtime.runs.finished(spec.run_id)
+
+
 async def _execute(runtime: Runtime, spec: RunSpec) -> None:
     completed = replied = False
     try:
@@ -213,7 +222,7 @@ async def _execute(runtime: Runtime, spec: RunSpec) -> None:
                 runtime.fallback,
                 runtime.uploads,
                 spec,
-                on_saved=lambda: runtime.active_conversations.pop(spec.conversation_id, None),
+                on_saved=lambda: _reply_saved(runtime, spec),
                 memory=runtime.memory,
             )
             await runner.run()
