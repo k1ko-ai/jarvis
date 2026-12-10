@@ -71,6 +71,8 @@ export async function expectTargetsAtLeast44px(page: Page): Promise<void> {
       els
         .filter((el) => (el as HTMLInputElement).type !== "checkbox" && (el as HTMLInputElement).type !== "color")
         .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        // A toast that closes while the list is read is already gone (0×0): not a target any more.
+        .filter(({ el, r }) => el.isConnected && (r.width > 0 || r.height > 0))
         .filter(({ r }) => r.height < 43.5)
         .map(({ el, r }) => `${el.tagName} "${(el.textContent ?? el.getAttribute("aria-label") ?? "").trim()}" ${Math.round(r.height)}px`),
     );

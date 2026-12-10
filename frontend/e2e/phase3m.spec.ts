@@ -182,3 +182,119 @@ test("iPhone: Settings explains how to add JARVIS to the Home Screen", async ({}
   if (info.project.name === "iphone") await expect(hint).toBeVisible();
   else await expect(hint).toHaveCount(0);
 });
+
+/** The phone's offline copy as stored: how many records, and whether any text is readable. */
+async function offlineStore(target: Page): Promise<{ records: number; readable: boolean }> {
+  return target.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const request = indexedDB.open("jarvis-offline", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("kv");
+        request.onsuccess = () => {
+          const all = request.result.transaction("kv").objectStore("kv").getAll();
+          all.onsuccess = () => {
+            const text = all.result
+              .flatMap((value) => Object.values(value as object))
+              .map((part) => (part instanceof Uint8Array ? new TextDecoder().decode(part) : JSON.stringify(part)))
+              .join(" ");
+            resolve({ records: all.result.length, readable: /Офлайн-проверка|Синтетический/.test(text) });
+          };
+        };
+      }),
+  );
+}
+
+test("offline mode: the phone works without the laptop and catches up exactly once", async ({ browser }, info) => {
+  test.setTimeout(240_000);
+  if (info.project.name === "iphone") {
+    // A Safari tab on iPhone may lose site data after 7 days: offline mode only in the Home Screen app.
+    await openSettings();
+    await expect(page.getByText("Офлайн-режим работает только в приложении на экране «Домой»")).toBeVisible();
+    return;
+  }
+  const link = await newPairingLink();
+  const phone = await otherDevice(browser, info);
+  await phone.goto("/");
+  await pasteLink(phone, link);
+  await signIn(phone, pin);
+  await expect(modal()).toHaveCount(0, { timeout: 15_000 });
+
+  // A conversation to keep: the fake model answers "Это синтетический ответ".
+  await phone.getByRole("navigation").getByRole("link", { name: "AI-чат" }).click();
+  await phone.getByRole("button", { name: "+ Новый чат" }).first().click();
+  await phone.getByRole("textbox", { name: "Сообщение для JARVIS…" }).fill("Офлайн-проверка: первый вопрос");
+  await phone.getByRole("button", { name: "Отправить" }).click();
+  await expect(phone.getByText("Это синтетический ответ").last()).toBeVisible({ timeout: 20_000 });
+
+  // Settings → offline mode on, with the PIN; the first copy is made at once.
+  await phone.getByRole("navigation").getByRole("link", { name: "Настройки" }).click();
+  const section = phone.locator("section", { has: phone.getByRole("heading", { name: "Офлайн-режим на этом устройстве" }) });
+  await section.getByLabel("PIN, чтобы включить").fill(pin);
+  await section.getByRole("button", { name: "Включить" }).click();
+  await expect(section.getByText("Включён")).toBeVisible();
+  await expect(section.getByText(/Копия от \d/)).toBeVisible({ timeout: 20_000 });
+  const stored = await offlineStore(phone); // meta, check, snapshot, outbox: all sealed
+  expect(stored.records).toBeGreaterThanOrEqual(3);
+  expect(stored.readable).toBe(false);
+
+  // The laptop goes away: every API call fails, as when Tailscale cannot reach it.
+  await phone.route("**/api/**", (route) => route.abort("internetdisconnected"));
+  await phone.getByRole("navigation").getByRole("link", { name: "Задачи" }).click();
+  await expect(phone.getByTestId("offline-banner")).toContainText("Ноутбук недоступен — работаю офлайн", { timeout: 30_000 });
+  await expect(phone.getByRole("button", { name: /Экстренная остановка · нужна связь с ноутбуком/ })).toBeDisabled();
+  await expectTargetsAtLeast44px(phone);
+  await expectNoHorizontalScroll(phone);
+
+  // Read the saved chat and queue a message and a task.
+  await phone.getByRole("tab", { name: "Чат" }).click();
+  await phone.getByRole("button", { name: "Офлайн-проверка: первый вопрос" }).click();
+  await expect(phone.locator(".offline-msg").first()).toHaveText("Офлайн-проверка: первый вопрос");
+  await phone.getByLabel("Сообщение", { exact: true }).fill("Офлайн-проверка: из очереди");
+  await phone.getByRole("button", { name: "В очередь" }).click();
+  await expect(phone.locator(".offline-msg--queued")).toContainText("в очереди");
+  await phone.getByRole("tab", { name: "Задачи" }).click();
+  await phone.getByLabel("Новая задача").fill("Офлайн-проверка: задача");
+  await phone.getByRole("button", { name: "В очередь" }).click();
+  await expect(phone.getByRole("tab", { name: "Очередь · 2" })).toBeVisible();
+  await phone.getByRole("tab", { name: /Память/ }).click();
+  await expect(phone.getByText("Память только для чтения")).toBeVisible();
+
+  // The app is closed and opened again, still without the laptop: the PIN opens the copy.
+  await phone.reload();
+  await expect(phone.getByRole("heading", { name: "Ноутбук недоступен" })).toBeVisible({ timeout: 20_000 });
+  await phone.locator("input[type=password]").fill("000000");
+  await phone.getByRole("button", { name: "Разблокировать" }).click();
+  await expect(phone.getByText("Неверный PIN")).toBeVisible();
+  await phone.locator("input[type=password]").fill(pin);
+  await phone.getByRole("button", { name: "Разблокировать" }).click();
+  await expect(phone.getByRole("tab", { name: "Очередь · 2" })).toBeVisible();
+  await phone.getByRole("tab", { name: "Очередь · 2" }).click();
+  await expect(phone.locator("[data-status=queued]")).toHaveCount(2);
+
+  // The laptop is back: the phone signs in by itself and sends the outbox, in order.
+  await phone.unroute("**/api/**");
+  await phone.getByRole("button", { name: "Повторить сейчас" }).click();
+  await expect(phone.getByRole("navigation").getByRole("link", { name: "Настройки" })).toBeVisible({ timeout: 30_000 });
+  await expect(phone.getByTestId("offline-banner")).toHaveCount(0);
+  await phone.getByRole("navigation").getByRole("link", { name: "Настройки" }).click();
+  await expect(section.getByText(/Копия от \d/)).toBeVisible(); // the section is there…
+  await expect(section.getByText("в очереди:")).toHaveCount(0, { timeout: 20_000 }); // …and the outbox is sent
+
+  // Exactly once, as the laptop sees it (its task list is fetched again, not live-updated).
+  await expect(async () => {
+    await page.getByRole("navigation").getByRole("link", { name: "Главная" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Задачи" }).click();
+    await expect(page.locator(".task", { hasText: "Офлайн-проверка: задача" })).toHaveCount(1, { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await phone.getByRole("navigation").getByRole("link", { name: "AI-чат" }).click();
+  await phone.getByText("Офлайн-проверка: первый вопрос").first().click();
+  await expect(phone.getByText("Офлайн-проверка: из очереди")).toHaveCount(1, { timeout: 20_000 });
+
+  // «Выйти и стереть данные»: the copy is gone and the device is disconnected.
+  await phone.getByRole("navigation").getByRole("link", { name: "Настройки" }).click();
+  await section.getByRole("button", { name: "Выйти и стереть данные" }).click();
+  await phone.getByRole("dialog").getByRole("button", { name: "Выйти и стереть данные" }).click();
+  await expect(phone.getByRole("heading", { name: "Подключите это устройство" })).toBeVisible();
+  expect((await offlineStore(phone)).records).toBe(0);
+  await phone.context().close();
+});

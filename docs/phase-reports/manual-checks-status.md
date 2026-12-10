@@ -12,6 +12,46 @@ The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9
 | #6 | Fixes found in R2 (R2-6 truncated replies, R2-14 offline chat), live test fix, R1/R2 results | merged into `main` (58fbcec) |
 | #7 | Phase 3 (Memory), branch `phase-3/memory` | merged into `main` by the owner (7803282) |
 
+## M1 (Phase 3M part 1, phone over Tailscale): in progress
+
+Branch `phase-3m/mobile`. Steps: [phase-3m-owner-steps.md](phase-3m-owner-steps.md). Status as of 2026-12-10.
+
+| # | Check | Result |
+|---|-------|--------|
+| M1-1 | `scripts	est.ps1` | PASS (run by Claude on the laptop, Part 3 commit 32a60fd) |
+| M1-2 | `tailscale serve` + `tailscale-check.ps1` | PASS: `https://saodat.tail4ef838.ts.net` → `http://127.0.0.1:8000`, tailnet only, no Funnel |
+| M1-3 | iPhone paired through «Добавить устройство» | PASS: iPhone in the same tailnet as the laptop (Tailscale account of the laptop); device «iPhone» connected 2026-12-10 13:18 UTC; JARVIS works in **Chrome** on the iPhone |
+| M1-4 | Icon on the Home Screen, PIN asked on reopen | not yet: JARVIS runs in a Chrome tab so far |
+| M1-5 | Over mobile internet, live sync with the laptop | not yet |
+| M1-6 | Without Tailscale it does not open | not yet |
+| M1-7 | Revoke reaches the iPhone within a second | not yet |
+
+Note: on iPhone every browser, Chrome included, is WebKit, and an app added to the Home Screen
+keeps its own storage, separate from the browser tab. Offline mode (part 2) works only in the
+Home Screen app, so M1-4 comes before part 2.
+
+### Находки фазы 3M
+
+**F-6. Статус провайдеров на главной устаревает: «Ошибка», хотя чат отвечает** (найдено владельцем
+2026-12-10 на iPhone; не исправлено).
+
+- Что видно: на главной у k1ko-ai и Open-Ai стоит «Ошибка», а чат через k1ko-ai ·
+  claude-sonnet-5-5 отвечает нормально.
+- Причина (проверено по журналам): ноутбук ушёл в ждущий режим в 18:23 и проснулся в 22:41:21
+  (журнал Windows, Kernel-Power 506/507). Часовая проверка провайдеров сработала в 22:41:22, через
+  секунду после пробуждения, когда сети ещё не было; оба провайдера получили `provider_unavailable`
+  (в базе: `status_checked_at` 17:41 UTC). Этот статус держится до следующей проверки через час, а
+  успешный ответ в чате его не обновляет.
+- Предлагаемое исправление: (1) успешный ответ модели сразу ставит провайдеру «Работает»; (2) после
+  неудачной проверки повторять её через минуту, а не через час; (3) не проверять сразу после
+  пробуждения: заметить скачок времени и подождать, пока появится сеть. Тест: проверка падает, затем
+  успешный чат — статус «Работает».
+- Почему ноутбук спал (журнал Windows): в 17:45 он был отключён от зарядки, в 18:23 закрыли
+  крышку; от батареи закрытая крышка означает сон (эту настройку `power-settings.ps1` не меняет).
+  Разбудили кнопкой питания в 22:41, зарядку подключили в 22:41:49. Это не ошибка JARVIS, но пока
+  ноутбук спит, телефон до JARVIS не достучится: для доступа с телефона ноутбук должен быть на
+  зарядке.
+
 ## R3 (Phase 3): finished
 
 | # | Check | Result |

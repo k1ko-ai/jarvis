@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import new_id, now_iso, parse_iso, to_iso
 from app.core.errors import ApiError, not_found
@@ -50,6 +53,10 @@ class TaskIn(BaseModel):
     project_id: str | None = None
     follow_up: str | None = Field(default=None, max_length=2000)
     follow_up_at: str | None = None
+    # Phase 3M: made by the phone for a task created offline; a repeat returns the stored task.
+    client_task_id: str | None = Field(
+        default=None, min_length=10, max_length=40, pattern=r"^[0-9A-Za-z_-]+$"
+    )
 
     _times = field_validator("deadline", "follow_up_at")(_normalize_time)
 
@@ -82,6 +89,7 @@ def out(task: Task) -> dict[str, object]:
         "follow_up": task.follow_up,
         "follow_up_at": task.follow_up_at,
         "origin": task.origin,
+        "client_task_id": task.client_task_id,
         "created_at": task.created_at,
         "updated_at": task.updated_at,
         "started_at": task.started_at,
@@ -122,8 +130,19 @@ async def list_tasks(
     return {"items": [out(t) for t in tasks]}
 
 
+async def _by_client_id(db: DbDep, workspace_id: str, client_task_id: str) -> Task | None:
+    found: Task | None = await db.scalar(
+        select(Task).where(Task.workspace_id == workspace_id, Task.client_task_id == client_task_id)
+    )
+    return found
+
+
 @router.post("", status_code=201)
-async def create_task(body: TaskIn, workspace_id: WorkspaceId, db: DbDep) -> dict[str, object]:
+async def create_task(body: TaskIn, workspace_id: WorkspaceId, db: DbDep) -> Any:
+    if body.client_task_id:
+        existing = await _by_client_id(db, workspace_id, body.client_task_id)
+        if existing is not None:  # the phone's outbox re-sent it: nothing new is created
+            return JSONResponse(out(existing), status_code=200)
     await _check_project(db, workspace_id, body.project_id)
     now = now_iso()
     task = Task(
@@ -139,11 +158,19 @@ async def create_task(body: TaskIn, workspace_id: WorkspaceId, db: DbDep) -> dic
         follow_up_at=body.follow_up_at,
         origin="manual",
         assigned_agent="owner",
+        client_task_id=body.client_task_id,
         created_at=now,
         updated_at=now,
     )
     TaskRepository(db, workspace_id).add(task)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:  # the same task arrived twice at once: return the one that won
+        await db.rollback()
+        existing = await _by_client_id(db, workspace_id, body.client_task_id or "")
+        if existing is None:
+            raise
+        return JSONResponse(out(existing), status_code=200)
     return out(task)
 
 

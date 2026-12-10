@@ -1,6 +1,7 @@
 // JARVIS service worker (Phase 3M): keeps only the app shell so the installed app opens
 // without the laptop. It never stores API responses, WebSocket traffic or anything with
-// owner data: those stay on the laptop (the encrypted offline cache is a separate, later part).
+// owner data: the offline copy of chats and tasks is encrypted with the PIN and kept in
+// IndexedDB by the app itself (src/offline), never here.
 const SHELL = "jarvis-shell-v1";
 const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 

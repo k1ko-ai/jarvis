@@ -30,6 +30,7 @@ from app.api import (
     devices,
     health,
     memory,
+    offline,
     projects,
     providers,
     secrets,
@@ -278,6 +279,7 @@ def create_app(
         chat,
         memory,
         backups,
+        offline,
         ws,
     ):
         api.include_router(module.router)

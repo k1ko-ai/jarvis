@@ -307,3 +307,16 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .banner--warn p { margin: 0; }
 .backup-item { display: grid; gap: 10px; }
 .backup-folder { overflow-wrap: anywhere; word-break: break-all; }
+
+/* Phase 3M part 2: the app while the laptop does not answer (no side menu, one column). */
+.shell--offline { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
+.content--offline { display: grid; gap: 14px; align-content: start; max-width: 860px; width: 100%; margin: 0 auto; }
+.content--offline .banner { margin-bottom: 0; }
+.offline-messages { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.offline-msg { padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.offline-msg--user { background: var(--navy); justify-self: end; max-width: 85%; }
+.offline-msg--assistant { background: var(--bg-1); max-width: 100%; }
+.offline-msg--queued { border-style: dashed; }
+.link-btn { min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
+.field--inline { min-width: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -6,7 +6,7 @@ import { useAuth } from "./AuthProvider";
 
 const PIN_RE = /^\d{4,12}$/;
 
-function Frame({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
+export function Frame({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
   return (
     <main className="auth">
       <section className="auth__card" aria-labelledby="auth-title">
@@ -38,7 +38,7 @@ function PinInput({ label, value, onChange, autoFocus }: { label: string; value:
   );
 }
 
-function PinForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit(pin: string): Promise<void> }) {
+export function PinForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit(pin: string): Promise<void> }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [pin, setPin] = useState("");
@@ -210,10 +210,11 @@ function InstallFirstScreen({ link }: { link: string }) {
   );
 }
 
-export function ConnectingScreen({ offline, onRetry }: { offline: boolean; onRetry(): void }) {
+export function ConnectingScreen({ offline, wiped, onRetry, children }: { offline: boolean; wiped?: boolean; onRetry(): void; children?: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <Frame title={offline ? t("app.backendDown") : t("auth.connecting")}>
+    <Frame title={offline ? t("app.backendDown") : t("auth.connecting")} text={wiped ? t("offline.wiped") : undefined}>
+      {children}
       {offline && <button type="button" className="btn btn--primary" onClick={onRetry}>{t("app.retry")}</button>}
     </Frame>
   );

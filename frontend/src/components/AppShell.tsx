@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { OfflineBanner } from "../offline/OfflineScreens";
 import { WorkspaceSwitcher } from "../workspace/WorkspaceSwitcher";
 import { EmergencyStopButton, KillSwitchBanner } from "./EmergencyStop";
 import ErrorBoundary from "./ErrorBoundary";
@@ -19,7 +20,7 @@ export const NAV_ITEMS = [
 
 export function AppShell() {
   const { t } = useTranslation();
-  const { lock } = useAuth();
+  const { lock, connection } = useAuth();
   const location = useLocation();
 
   return (
@@ -44,6 +45,7 @@ export function AppShell() {
         ))}
       </nav>
       <main className="content">
+        {connection === "offline" && <OfflineBanner working={false} />}
         <KillSwitchBanner />
         <ErrorBoundary resetKey={location.pathname}>
           <Outlet />

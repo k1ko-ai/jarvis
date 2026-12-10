@@ -9,6 +9,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { createQueryClient } from "./api/queryClient";
 import { AuthProvider } from "./auth/AuthProvider";
+import { OfflineProvider } from "./offline/OfflineProvider";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ToastProvider } from "./components/Toasts";
 import "./i18n";
@@ -29,11 +30,13 @@ createRoot(document.getElementById("root")!).render(
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
-          <AuthProvider>
-            <BrowserRouter>
-              <App />
-            </BrowserRouter>
-          </AuthProvider>
+          <OfflineProvider>
+            <AuthProvider>
+              <BrowserRouter>
+                <App />
+              </BrowserRouter>
+            </AuthProvider>
+          </OfflineProvider>
         </ToastProvider>
       </QueryClientProvider>
     </ErrorBoundary>

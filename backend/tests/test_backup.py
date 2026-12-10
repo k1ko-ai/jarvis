@@ -102,7 +102,7 @@ def test_backup_file_is_encrypted_and_opens_only_with_its_password(tmp_path: Pat
     opened = backup.open_backup(tmp_path / "b" / item.id, TEST_PASSWORD)
     assert opened.database.startswith(b"SQLite format 3")
     assert opened.secrets == {"memory.key": "KEY-synthetic"}
-    assert opened.manifest["schema_revision"] == "0003_phase3_memory"
+    assert opened.manifest["schema_revision"] == "0004_phase3m_mobile"
     assert opened.manifest["counts"]["alembic_version"] == 1
 
     with pytest.raises(backup.WrongPassword) as wrong:
@@ -171,13 +171,13 @@ def test_newest_special_copy_is_kept_even_when_old() -> None:
 def test_pre_migration_copy_is_made_only_when_a_migration_is_pending(tmp_path: Path) -> None:
     database = tmp_path / "jarvis.db"
     upgrade_database(database, "0002_phase2_chat")
-    copy = backup.pre_migration_copy(database, tmp_path / "b", "0003_phase3_memory")
+    copy = backup.pre_migration_copy(database, tmp_path / "b", "0004_phase3m_mobile")
     assert copy is not None and copy.name.endswith("-0002_phase2_chat.db")
     with sqlite3.connect(copy) as connection:
         assert backup.schema_revision(connection) == "0002_phase2_chat"
     connection.close()
     upgrade_database(database)
-    assert backup.pre_migration_copy(database, tmp_path / "b", "0003_phase3_memory") is None
+    assert backup.pre_migration_copy(database, tmp_path / "b", "0004_phase3m_mobile") is None
     assert backup.pre_migration_copy(tmp_path / "missing.db", tmp_path / "b", "x") is None
 
 

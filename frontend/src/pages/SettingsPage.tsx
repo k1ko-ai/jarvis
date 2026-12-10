@@ -13,7 +13,9 @@ import { setLanguage } from "../i18n";
 import { useFormatDate } from "../lib/format";
 import { WorkspaceForm, type WorkspaceDraft } from "../workspace/WorkspaceForm";
 import { isIosBrowserTab } from "../lib/ios";
+import { useOffline } from "../offline/OfflineProvider";
 import { AddDeviceDialog } from "./AddDeviceDialog";
+import { OfflineSection } from "./OfflineSection";
 
 const FALLBACK_ZONES = ["Asia/Tashkent", "Asia/Dubai", "Europe/Moscow", "Europe/Istanbul", "Europe/Berlin", "Europe/London", "UTC", "America/New_York"];
 
@@ -49,6 +51,7 @@ export default function SettingsPage() {
       <PinSection />
       <SecuritySection />
       <DevicesSection />
+      <OfflineSection />
       <WorkspacesSection />
     </div>
   );
@@ -121,9 +124,13 @@ function PinSection() {
   const errorText = useErrorText();
   const [oldPin, setOldPin] = useState("");
   const [newPin, setNewPin] = useState("");
+  const offline = useOffline();
   const change = useMutation({
     mutationFn: () => api("/auth/pin", { method: "POST", body: { old_pin: oldPin, new_pin: newPin } }),
-    onSuccess: () => { setOldPin(""); setNewPin(""); toast.show(t("settings.pinChanged"), "ok"); },
+    onSuccess: () => {
+      offline.rememberPin(newPin); // the offline cache moves to a key from the new PIN
+      setOldPin(""); setNewPin(""); toast.show(t("settings.pinChanged"), "ok");
+    },
   });
   const digits = (v: string) => v.replace(/\D/g, "");
   return (

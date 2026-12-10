@@ -341,6 +341,21 @@ test("Phase 2 entry points open AI providers (no provider yet)", async () => {
   await expect(heading()).toHaveText("Резервные копии");
 });
 
+test("Settings: offline mode asks for the PIN; «Выйти и стереть данные» asks first", async () => {
+  // Phase 3M part 2. Turning it on for real is covered in phase3m.spec.ts.
+  await go("Настройки", "Настройки");
+  const section = page.locator("section", { has: page.getByRole("heading", { name: "Офлайн-режим на этом устройстве" }) });
+  await expect(section.getByRole("button", { name: "Включить" })).toBeDisabled();
+  await section.getByLabel("PIN, чтобы включить").fill("000000");
+  await cov.click(section.getByRole("button", { name: "Включить" }));
+  await expect(section.getByText("Неверный PIN")).toBeVisible();
+  await expect(section.getByText("Выключен")).toBeVisible();
+  await cov.click(section.getByRole("button", { name: "Выйти и стереть данные" }));
+  await expect(modal().getByText("Стереть все данные JARVIS на этом устройстве")).toBeVisible();
+  await cov.click(modal().getByRole("button", { name: "Отмена" }));
+  await expect(modal()).toHaveCount(0);
+});
+
 test("layout: touch targets ≥ 44 px and no horizontal scroll on every screen", async () => {
   for (const [section, title] of [["Главная", /Добр/], ["Задачи", "Задачи"], ["Проекты", "Проекты"], ["Журнал", "Журнал"], ["Настройки", "Настройки"]] as const) {
     await go(section, title);
