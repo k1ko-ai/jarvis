@@ -2,7 +2,7 @@
 
 Snapshot of the owner's manual acceptance checks, to resume after a break.
 The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9) and
-[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-07, 17:30.
+[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-11.
 
 ## Pull requests
 
@@ -18,10 +18,10 @@ Branch `phase-3m/mobile`. Steps: [phase-3m-owner-steps.md](phase-3m-owner-steps.
 
 | # | Check | Result |
 |---|-------|--------|
-| M1-1 | `scripts	est.ps1` | PASS (run by Claude on the laptop, Part 3 commit 32a60fd) |
+| M1-1 | `scripts\test.ps1` | PASS (run by Claude on the laptop, Part 3 commit 32a60fd) |
 | M1-2 | `tailscale serve` + `tailscale-check.ps1` | PASS: `https://saodat.tail4ef838.ts.net` → `http://127.0.0.1:8000`, tailnet only, no Funnel |
 | M1-3 | iPhone paired through «Добавить устройство» | PASS: iPhone in the same tailnet as the laptop (Tailscale account of the laptop); device «iPhone» connected 2026-12-10 13:18 UTC; JARVIS works in **Chrome** on the iPhone |
-| M1-4 | Icon on the Home Screen, PIN asked on reopen | not yet: JARVIS runs in a Chrome tab so far |
+| M1-4 | Icon on the Home Screen, PIN asked on reopen | PASS (owner, 2026-12-11): icon added through Safari, paired by pasting the link from «Добавить устройство» (device «iPhone» connected 2026-12-10 19:23 UTC; the earlier Chrome-tab device is revoked). PIN on reopen is seen again in M2 stage 15 |
 | M1-5 | Over mobile internet, live sync with the laptop | not yet |
 | M1-6 | Without Tailscale it does not open | not yet |
 | M1-7 | Revoke reaches the iPhone within a second | not yet |
@@ -30,10 +30,24 @@ Note: on iPhone every browser, Chrome included, is WebKit, and an app added to t
 keeps its own storage, separate from the browser tab. Offline mode (part 2) works only in the
 Home Screen app, so M1-4 comes before part 2.
 
+## M2 (Phase 3M part 2, offline mode on the iPhone): in progress
+
+Owner on the iPhone 17 Pro Max, Home Screen app, 2026-12-11 around 00:30–00:45 Tashkent time
+(2026-12-10 ~19:30–19:45 UTC). Laptop on, JARVIS with commits 0ff587a (part 2) and 4c8a781 (F-6).
+
+| # | Check | Result |
+|---|-------|--------|
+| M2-1 | Stage 14: offline mode switched on with the PIN | PASS: «Включён», «Копия от 11 дек., 00:31» (owner photo) |
+| M2-2 | Stage 15: Tailscale VPN off on the iPhone → «Ноутбук недоступен — работаю офлайн» | PASS (owner): banner shown, VPN switched off in the Tailscale app («Not Connected») |
+| M2-3 | Stage 15: chat, tasks and memory readable offline; a task queued | PASS (owner): chat, tasks and memory visible; task «Тест оффлайн 1» created offline. A chat message through the queue was not tried by hand (covered by the e2e test «offline mode: … catches up exactly once») |
+| M2-4 | Stage 16: VPN on again → the queue reaches the laptop exactly once | PASS (owner, checked by Claude in the DB read-only): one task «Тест оффлайн 1», `client_task_id` 01M9GQCVXAEABVB3PV63J1WPV7, created 2026-12-10 19:40:16 UTC, no duplicate |
+| M2-5 | Stage 17: «Выйти и стереть данные» | not yet (owner: tomorrow) |
+
 ### Находки фазы 3M
 
 **F-6. Статус провайдеров на главной устаревает: «Ошибка», хотя чат отвечает** (найдено владельцем
-2026-12-10 на iPhone; исправлено 2026-12-10, коммит «Fix F-6…» после Части 2).
+2026-12-10 на iPhone; исправлено 2026-12-10, коммит 4c8a781; **перепроверено владельцем 2026-12-11:
+PASS** — оба провайдера на главной «Работает»; в базе `ok` с 19:39 UTC).
 
 - Что видно: на главной у k1ko-ai и Open-Ai стоит «Ошибка», а чат через k1ko-ai ·
   claude-sonnet-5-5 отвечает нормально.
@@ -55,6 +69,17 @@ Home Screen app, so M1-4 comes before part 2.
   Разбудили кнопкой питания в 22:41, зарядку подключили в 22:41:49. Это не ошибка JARVIS, но пока
   ноутбук спит, телефон до JARVIS не достучится: для доступа с телефона ноутбук должен быть на
   зарядке.
+
+**F-7. На iPhone страница увеличивается после нажатия на поле ввода** (найдено при M2-1,
+2026-12-11; не исправлено).
+
+- Что видно: после ввода PIN в «Офлайн-режим на этом устройстве» экран остаётся приближенным,
+  справа обрезаны «Включён» и вкладка «Настройки»; вернуть масштаб можно только щипком.
+- Причина: iOS сам приближает страницу, когда фокус попадает в поле со шрифтом меньше 16 px; у нас
+  поля наследуют 15 px (`app.css`: `html, body { font-size: 15px }`, `input { font: inherit }`).
+- Предлагаемое исправление: шрифт полей ввода, списков и textarea не меньше 16 px (запрет масштаба
+  через `maximum-scale` не применять — он мешает людям, которым нужно увеличение). Тест: e2e
+  проверяет вычисленный `font-size` ≥ 16 px у всех полей на экранах телефона.
 
 ## R3 (Phase 3): finished
 
