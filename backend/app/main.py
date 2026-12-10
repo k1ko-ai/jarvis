@@ -77,15 +77,18 @@ async def _check_providers_forever(runtime: Runtime) -> None:
     """Never assume a model is available: check at startup and then periodically."""
     log = structlog.get_logger("jarvis.providers")
     while True:
+        interval = runtime.settings.llm_check_interval_s
         try:
             async with runtime.sessionmaker() as session:
-                await providers_service.check_all(session, runtime.llm)
+                if await providers_service.check_all(session, runtime.llm):
+                    # e.g. checked a second after waking from sleep, before the network was up (F-6)
+                    interval = min(interval, runtime.settings.llm_retry_interval_s)
             await chat.purge_expired_uploads(runtime)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # a failing check must never stop the backend
             log.warning("provider_check_failed", error_type=type(exc).__name__)
-        await asyncio.sleep(runtime.settings.llm_check_interval_s)
+        await asyncio.sleep(interval)
 
 
 async def _record_restore(session: AsyncSession, state: dict[str, Any]) -> None:

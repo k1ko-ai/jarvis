@@ -761,3 +761,47 @@ def test_only_available_agents_can_be_chosen(app_client: TestClient, me: Device,
 def test_chat_endpoints_require_auth_and_workspace(app_client: TestClient, me: Device) -> None:
     assert app_client.get("/api/v1/conversations").status_code == 401
     assert app_client.get("/api/v1/conversations", headers=me.headers).status_code == 400
+
+
+def test_a_reply_clears_a_stale_provider_error(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    """F-6: the hourly check ran before the network was up after sleep; a later reply proves the
+    provider works, so Home must not keep showing "Error" until the next check."""
+    setup_chat(app_client, me, with_backup=False)
+    factory.instances["primary"].list_models_error = "connection"
+    failed = app_client.post("/api/v1/providers/primary/test", headers=me.headers).json()
+    assert failed["ok"] is False and failed["error"]["code"] == "provider_unavailable"
+    factory.instances["primary"].list_models_error = None
+
+    def provider_status() -> tuple[str, str | None]:
+        items = app_client.get("/api/v1/providers/status", headers=me.headers).json()["providers"]
+        row = next(p for p in items if p["id"] == "primary")
+        return row["status"], row["status_error"]
+
+    def main_role_status() -> str:
+        items = app_client.get("/api/v1/model-roles", headers=me.headers).json()["items"]
+        return str(next(r["model_status"] for r in items if r["role"] == "main"))
+
+    assert provider_status() == ("error", "provider_unavailable")
+    assert main_role_status() == "unknown"
+
+    factory.scripts["primary"].append(FakeTurn(text="Working fine"))
+    conversation = new_conversation(app_client, me, ws_id)
+    assert send(app_client, me, ws_id, conversation, "Hello").status_code == 202
+    wait_until(lambda: provider_status() == ("ok", None))
+    assert main_role_status() == "available"
+
+
+def test_a_failed_reply_does_not_mark_the_provider_working(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    setup_chat(app_client, me, with_backup=False)
+    factory.instances["primary"].list_models_error = "connection"
+    app_client.post("/api/v1/providers/primary/test", headers=me.headers)
+    factory.scripts["primary"].append(FakeTurn(error="connection"))
+    conversation = new_conversation(app_client, me, ws_id)
+    reply = send(app_client, me, ws_id, conversation, "Hello").json()
+    wait_reply(app_client, me, ws_id, conversation, reply["assistant_message_id"])
+    items = app_client.get("/api/v1/providers/status", headers=me.headers).json()["providers"]
+    assert next(p["status"] for p in items if p["id"] == "primary") == "error"

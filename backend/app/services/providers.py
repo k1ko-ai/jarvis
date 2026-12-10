@@ -153,16 +153,35 @@ async def refresh_role_status(session: AsyncSession) -> None:
     await session.flush()
 
 
-async def check_all(session: AsyncSession, registry: LLMRegistry) -> None:
-    """Startup and hourly: test every enabled provider that has a key."""
+# Errors that pass on their own (no network yet after waking from sleep, a provider outage):
+# the background check tries again soon instead of showing a stale "Error" for an hour (F-6).
+TRANSIENT_ERRORS: frozenset[str] = frozenset({"provider_unavailable", "provider_timeout", "rate_limited"})
+
+
+async def check_all(session: AsyncSession, registry: LLMRegistry) -> bool:
+    """Startup and hourly: test every enabled provider that has a key.
+
+    Returns True when a provider failed for a reason that passes on its own (retry soon)."""
+    transient = False
     for provider in (await session.scalars(select(Provider).where(Provider.enabled == 1))).all():
         if not registry.has_key(provider):
             _mark(provider, "error", "provider_not_configured")
             continue
         result = await test_connection(session, registry, provider)
         log.info("provider_check", provider=provider.id, ok=result["ok"])
+        if not result["ok"] and result["error"]["code"] in TRANSIENT_ERRORS:
+            transient = True
     await refresh_role_status(session)
     await session.commit()
+    return transient
+
+
+async def mark_answered(session: AsyncSession, provider: Provider) -> None:
+    """A model just answered through this provider: it works, whatever the last check said (F-6)."""
+    if provider.status == "ok":
+        return
+    _mark(provider, "ok", None)
+    await refresh_role_status(session)
 
 
 async def allowed_provider_ids(session: AsyncSession, workspace_id: str) -> set[str]:

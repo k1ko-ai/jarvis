@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     secret_backend: Literal["auto", "keyring", "env", "memory"] = "auto"  # noqa: S105 (backend name)
     # Provider/model availability check (Phase 2): at startup, then every N seconds; 0 disables.
     llm_check_interval_s: int = Field(default=3600, ge=0)
+    # After a check failed for a passing reason (no network yet, provider outage): try again soon.
+    llm_retry_interval_s: int = Field(default=60, ge=1)
     # Phase 3 memory search: local multilingual-e5-small (D-14), or "off" for full-text only.
     memory_embedder: Literal["e5-small", "off"] = "e5-small"
     # Phase 3 backups (D-17): the daily backup is checked at startup and then every N seconds;
