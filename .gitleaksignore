@@ -1,0 +1,5 @@
+# Reviewed false positives: the rule took the algorithm name "PBKDF2-SHA-256" for a key.
+# The text is reworded since e99470d; these entries cover only the old commits.
+0ff587a38da636aa7b6e5b321e6331124c1195ac:docs/CHANGELOG_DECISIONS.md:generic-api-key:29
+0ff587a38da636aa7b6e5b321e6331124c1195ac:frontend/src/offline/crypto.ts:generic-api-key:4
+dc70df5e6e39db3c992bd3a34817a6e6a36a9531:docs/MVP_PHASE_SPECS.md:generic-api-key:189
