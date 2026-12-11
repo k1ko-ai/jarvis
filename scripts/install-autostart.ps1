@@ -17,6 +17,9 @@ param(
     [int]$Port = 8000
 )
 $ErrorActionPreference = 'Stop'
+# The ScheduledTasks commands ignore $ErrorActionPreference set here (they are CIM commands run in
+# their own module): each call passes -ErrorAction Stop, and the task is looked up after it is
+# registered, so the script never says "Task created" when Windows refused it (F-9).
 $Root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $backendDir = Join-Path $Root 'backend'
 $pythonw = Join-Path $backendDir '.venv\Scripts\pythonw.exe'
@@ -54,7 +57,7 @@ if ($Mode -eq 'Startup') {
     try {
         Register-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -Description $description `
             -Action $action -Trigger $trigger -Settings $settings -RunLevel Limited `
-            -User $credential.UserName -Password $credential.GetNetworkCredential().Password -Force | Out-Null
+            -User $credential.UserName -Password $credential.GetNetworkCredential().Password -Force -ErrorAction Stop | Out-Null
     } catch {
         Write-Fail ("Windows did not accept the task: $($_.Exception.Message)" +
             "`n       A wrong password is the usual cause. Or use:  .\scripts\install-autostart.ps1 -Mode SignIn")
@@ -64,8 +67,17 @@ if ($Mode -eq 'Startup') {
 } else {
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $me
     $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -Description $description `
-        -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+    try {
+        Register-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -Description $description `
+            -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
+    } catch {
+        Write-Fail "Windows did not accept the task: $($_.Exception.Message)"
+    }
+}
+$task = Get-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction SilentlyContinue
+if (-not $task) {
+    Write-Fail ("the task was not created: Task Scheduler has no $TaskPath$TaskName. Nothing was changed." +
+        "`n       Check:  Get-ScheduledTask -TaskPath '$TaskPath'")
 }
 Write-Host "Task created: $TaskPath$TaskName ($Mode)." -ForegroundColor Green
 
@@ -80,7 +92,7 @@ if ($busy) {
     exit 0
 }
 
-Start-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName
+Start-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction Stop
 $health = $null
 for ($i = 0; $i -lt 90; $i++) {
     try { $health = Invoke-RestMethod "http://127.0.0.1:$Port/api/v1/health" -TimeoutSec 2; break } catch { Start-Sleep -Seconds 1 }

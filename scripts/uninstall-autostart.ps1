@@ -26,10 +26,16 @@ function Stop-JarvisTree {
 
 try {
     Stop-JarvisTree  # first, while the supervisor still links the backend to the task
-    Stop-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName
-    Unregister-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -Confirm:$false
+    # -ErrorAction Stop: the ScheduledTasks commands ignore $ErrorActionPreference set here (F-9).
+    Stop-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction Stop
+    Unregister-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -Confirm:$false -ErrorAction Stop
 } catch {
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host 'A task that starts before sign-in can only be removed from PowerShell "Run as administrator".'
+    exit 1
+}
+if (Get-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Write-Host 'ERROR: the JARVIS start-up task is still there; Windows did not remove it.' -ForegroundColor Red
     Write-Host 'A task that starts before sign-in can only be removed from PowerShell "Run as administrator".'
     exit 1
 }
