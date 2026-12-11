@@ -1,7 +1,8 @@
 /**
  * Encryption of the phone's offline cache (Phase 3M part 2, SECURITY_ARCHITECTURE §2c).
  *
- * Key = PBKDF2-SHA-256 (600 000 iterations) of the PIN and a random per-device salt; AES-256-GCM
+ * The key is derived from the PIN and a random per-device salt with PBKDF2-SHA-256
+ * (600 000 iterations); records are sealed with AES-256-GCM
  * with a fresh 96-bit IV per write. The key is non-extractable and lives only in memory while
  * the app is unlocked. Each record is bound to its name (additional data), so records cannot be
  * swapped with one another. A wrong PIN gives a key that fails the GCM check: nothing is read.

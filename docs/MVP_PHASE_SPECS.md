@@ -186,7 +186,7 @@ Scope and acceptance are in DEVELOPMENT_ROADMAP.md (Phase 3M) and SECURITY_ARCHI
 - **Live sync check:** a message sent from one device appears on another without reload (two-client test).
 
 ### Part 2 — offline mode on the phone
-- **Encrypted cache** in IndexedDB (AES-256-GCM via WebCrypto). Key = PBKDF2-SHA-256 (600 000 iterations) of the PIN and a random per-device salt, kept only in memory while unlocked. Contents: the last 20 conversations of workspaces **without** `contains_client_pii`, tasks, the memory list read-only. Never: PII workspaces, secrets, attachments, audit log.
+- **Encrypted cache** in IndexedDB (AES-256-GCM via WebCrypto). The key is derived from the PIN and a random per-device salt with PBKDF2-SHA-256 (600 000 iterations) and kept only in memory while unlocked. Contents: the last 20 conversations of workspaces **without** `contains_client_pii`, tasks, the memory list read-only. Never: PII workspaces, secrets, attachments, audit log.
 - **[owner] PIN length for the offline cache.** A 4-digit PIN has 10 000 values: a stolen phone's cache can be opened by trying them all in minutes, whatever the iteration count. Default: the offline cache is on only with a PIN of **6 digits or more**; with a shorter PIN the phone works online only and Settings says why.
 - **Outbox:** only new chat messages and new tasks, each with a ULID `client_msg_id` made on the phone; sent in order once the laptop is reachable; statuses «в очереди» → «отправлено» → «ответ получен». Tasks gain `client_task_id` (migration `0004_phase3m_mobile`, unique; a repeat returns the stored task).
 - **Never queued:** approvals, Emergency Stop, settings, PIN, devices, memory edits, anything above L1. Offline these buttons say «нужна связь с ноутбуком».
