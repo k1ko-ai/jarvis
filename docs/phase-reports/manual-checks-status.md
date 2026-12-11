@@ -22,8 +22,8 @@ Branch `phase-3m/mobile`. Steps: [phase-3m-owner-steps.md](phase-3m-owner-steps.
 | M1-2 | `tailscale serve` + `tailscale-check.ps1` | PASS: `https://saodat.tail4ef838.ts.net` → `http://127.0.0.1:8000`, tailnet only, no Funnel |
 | M1-3 | iPhone paired through «Добавить устройство» | PASS: iPhone in the same tailnet as the laptop (Tailscale account of the laptop); device «iPhone» connected 2026-12-10 13:18 UTC; JARVIS works in **Chrome** on the iPhone |
 | M1-4 | Icon on the Home Screen, PIN asked on reopen | PASS (owner, 2026-12-11): icon added through Safari, paired by pasting the link from «Добавить устройство» (device «iPhone» connected 2026-12-10 19:23 UTC; the earlier Chrome-tab device is revoked). PIN on reopen is seen again in M2 stage 15 |
-| M1-5 | Over mobile internet, live sync with the laptop | not yet |
-| M1-6 | Without Tailscale it does not open | not yet |
+| M1-5 | Over mobile internet, live sync with the laptop | PASS (owner, 2026-12-11): Wi-Fi off, mobile data (3G), JARVIS «В сети», the AI chat answered «привет» (messages from the iPhone stored 11:44:54 and 11:46:55 UTC, checked by Claude in the DB read-only). One drop to «Ноутбук недоступен» on the way: the laptop did not sleep (no power events, on AC, backend answered throughout); the iPhone stopped sending after 11:46:31 UTC — a phone-side drop. Finding F-8 seen on this screen |
+| M1-6 | Without Tailscale it does not open | PASS (owner, 2026-12-11): VPN off in Tailscale → «Ноутбук недоступен — работаю офлайн»; VPN on → «В сети» again |
 | M1-7 | Revoke reaches the iPhone within a second | not yet |
 
 Note: on iPhone every browser, Chrome included, is WebKit, and an app added to the Home Screen
@@ -41,7 +41,7 @@ Owner on the iPhone 17 Pro Max, Home Screen app, 2026-12-11 around 00:30–00:45
 | M2-2 | Stage 15: Tailscale VPN off on the iPhone → «Ноутбук недоступен — работаю офлайн» | PASS (owner): banner shown, VPN switched off in the Tailscale app («Not Connected») |
 | M2-3 | Stage 15: chat, tasks and memory readable offline; a task queued | PASS (owner): chat, tasks and memory visible; task «Тест оффлайн 1» created offline. A chat message through the queue was not tried by hand (covered by the e2e test «offline mode: … catches up exactly once») |
 | M2-4 | Stage 16: VPN on again → the queue reaches the laptop exactly once | PASS (owner, checked by Claude in the DB read-only): one task «Тест оффлайн 1», `client_task_id` 01M9GQCVXAEABVB3PV63J1WPV7, created 2026-12-10 19:40:16 UTC, no duplicate |
-| M2-5 | Stage 17: «Выйти и стереть данные» | not yet (owner: tomorrow) |
+| M2-5 | Stage 17: «Выйти и стереть данные» | PASS (owner, 2026-12-11; checked by Claude in the DB read-only): device «iPhone» 01M9GPJ9F785… revoked 11:36:36 UTC; the iPhone paired again as a new device 01M9JEC4746S… at 11:38:48 UTC |
 
 ### Находки фазы 3M
 
