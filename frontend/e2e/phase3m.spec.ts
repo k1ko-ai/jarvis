@@ -4,7 +4,15 @@
  * Synthetic data only (CG-1).
  */
 import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
-import { NEW_PIN, PIN, expectNoHorizontalScroll, expectTargetsAtLeast44px, launchCodes, newPage } from "./helpers";
+import {
+  NEW_PIN,
+  PIN,
+  expectInputsAtLeast16px,
+  expectNoHorizontalScroll,
+  expectTargetsAtLeast44px,
+  launchCodes,
+  newPage,
+} from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -229,6 +237,8 @@ test("offline mode: the phone works without the laptop and catches up exactly on
   // Settings → offline mode on, with the PIN; the first copy is made at once.
   await phone.getByRole("navigation").getByRole("link", { name: "Настройки" }).click();
   const section = phone.locator("section", { has: phone.getByRole("heading", { name: "Офлайн-режим на этом устройстве" }) });
+  // F-7: on the owner's iPhone this PIN field zoomed the page in (its text was 15 px).
+  await expectInputsAtLeast16px(phone);
   await section.getByLabel("PIN, чтобы включить").fill(pin);
   await section.getByRole("button", { name: "Включить" }).click();
   await expect(section.getByText("Включён")).toBeVisible();

@@ -77,6 +77,21 @@ export async function expectTargetsAtLeast44px(page: Page): Promise<void> {
         .map(({ el, r }) => `${el.tagName} "${(el.textContent ?? el.getAttribute("aria-label") ?? "").trim()}" ${Math.round(r.height)}px`),
     );
   expect(small, "touch targets below 44 px").toEqual([]);
+  await expectInputsAtLeast16px(page);
+}
+
+/** F-7: iOS zooms the page in when a field with text under 16 px gets focus, and it stays zoomed. */
+export async function expectInputsAtLeast16px(page: Page): Promise<void> {
+  const small = await page
+    .locator("input:visible, select:visible, textarea:visible")
+    .evaluateAll((els) =>
+      els
+        .filter((el) => !["checkbox", "radio", "color", "range", "file"].includes((el as HTMLInputElement).type))
+        .map((el) => ({ el, size: parseFloat(getComputedStyle(el).fontSize) }))
+        .filter(({ size }) => size < 16)
+        .map(({ el, size }) => `${el.tagName} ${(el as HTMLInputElement).type || ""} "${el.getAttribute("aria-label") ?? el.getAttribute("name") ?? ""}" ${size}px`),
+    );
+  expect(small, "fields with text under 16 px (iOS zooms in on focus)").toEqual([]);
 }
 
 export async function expectNoHorizontalScroll(page: Page): Promise<void> {
