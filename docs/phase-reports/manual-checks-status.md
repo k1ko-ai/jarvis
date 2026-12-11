@@ -49,7 +49,7 @@ Owner on the iPhone 17 Pro Max, Home Screen app, 2026-12-11 around 00:30–00:45
 |---|-------|--------|
 | M3-1 | Stage 11: `power-settings.ps1`, the laptop stays awake on AC | PASS (owner, 2026-12-11): green «OK: while plugged in, the laptop stays awake and JARVIS stays reachable» |
 | M3-2 | Stage 12: the laptop browser paired to http://127.0.0.1:8000 | PASS (owner, 2026-12-11, photo 18:42 local): JARVIS home with the owner's data on 127.0.0.1:8000; new device «Windows» 01M9JNDF0V58… paired 13:41:52 UTC (checked by Claude in the DB read-only) |
-| M3-3 | Stage 13: autostart, JARVIS answers after a reboot with nothing started by hand | Task installed (owner, 2026-12-12): Startup mode refused the password (Microsoft account, see F-9), so `install-autostart.ps1 -Mode SignIn` → «Task created»; task `\JARVIS\JARVIS backend` Ready, logon trigger, user trave, Limited, runs `backend\.venv\Scripts\pythonw.exe -m app.ops.supervise` (checked by Claude). **Reboot check: not yet** |
+| M3-3 | Stage 13: autostart, JARVIS answers after a reboot with nothing started by hand | PASS (owner, 2026-12-12, SignIn mode). Startup mode refused the password (Microsoft account, see F-9), so `install-autostart.ps1 -Mode SignIn` → «Task created»; task `\JARVIS\JARVIS backend` Ready, logon trigger, user trave, Limited, runs `backend\.venv\Scripts\pythonw.exe -m app.ops.supervise` (checked by Claude). Reboot check: Windows booted 01:27:26 local, the task started 01:27:46, backend `start` 01:27:58 (autostart.log, 20:27:58 UTC), port 8000 held by the process the task started, health `ok`, memory unlocked; JARVIS opened on the laptop and on the iPhone («В сети», photos 01:31–01:33). JARVIS starts after sign-in to Windows, not before it |
 
 ### Находки фазы 3M
 
