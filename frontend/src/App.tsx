@@ -12,6 +12,8 @@ import SettingsPage from "./pages/SettingsPage";
 import TasksPage from "./pages/TasksPage";
 import { WorkspaceProvider } from "./workspace/WorkspaceProvider";
 import { useLiveEvents } from "./ws/useLiveEvents";
+import { useOfflineSync } from "./offline/OfflineProvider";
+import { OfflineApp, OfflineBanner, OfflineUnlockScreen } from "./offline/OfflineScreens";
 
 // Chat (markdown renderer) and AI providers are loaded on first visit to keep the first load small.
 const ChatPage = lazy(() => import("./pages/ChatPage"));
@@ -21,6 +23,7 @@ const BackupPage = lazy(() => import("./pages/BackupPage"));
 
 function SignedInApp() {
   useLiveEvents();
+  useOfflineSync(); // Phase 3M: send the phone's outbox, refresh its encrypted copy
   const settings = useSettings();
   useEffect(() => {
     if (settings.data) setLanguage(settings.data.language);
@@ -50,10 +53,19 @@ export default function App() {
   const { state, retry } = useAuth();
   switch (state.kind) {
     case "connecting":
+      return <ConnectingScreen offline={false} onRetry={retry} />;
     case "offline":
-      return <ConnectingScreen offline={state.kind === "offline"} onRetry={retry} />;
+      return (
+        <ConnectingScreen offline wiped={state.wiped} onRetry={retry}>
+          <OfflineBanner working={false} />
+        </ConnectingScreen>
+      );
+    case "offline_locked":
+      return <OfflineUnlockScreen />;
+    case "offline_ready":
+      return <OfflineApp />;
     case "unpaired":
-      return <UnpairedScreen reason={state.reason} />;
+      return <UnpairedScreen reason={state.reason} link={"link" in state ? state.link : undefined} />;
     case "pin_login":
       return <PinLoginScreen />;
     case "pin_setup":

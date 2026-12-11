@@ -41,7 +41,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .icon-btn:hover { color: var(--text); border-color: var(--line); }
 
+/* 16 px at least: iOS zooms the page in when a field with smaller text gets focus (F-7). */
 input, select, textarea {
+  font-size: 16px;
   width: 100%; min-height: var(--tap); padding: 8px 12px; border-radius: 10px;
   border: 1px solid var(--line); background: var(--bg-1); color: var(--text);
 }
@@ -59,20 +61,20 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .pin-input { font-family: var(--mono); font-size: 22px; letter-spacing: .4em; text-align: center; }
 
 /* Auth screens */
-.auth { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 16px; background: radial-gradient(ellipse at top, var(--navy), var(--bg-0) 70%); }
+.auth { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: max(16px, var(--safe-top)) 16px max(16px, var(--safe-bottom)); background: radial-gradient(ellipse at top, var(--navy), var(--bg-0) 70%); }
 .auth__card { width: min(100%, 420px); padding: 32px 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg-1); display: grid; gap: 14px; }
 .auth__card h1 { font-size: 24px; }
 
 /* Shell: top bar + side nav on desktop, bottom bar on phones. */
-.shell { min-height: 100vh; display: grid; grid-template-columns: 220px 1fr; grid-template-rows: var(--topbar-h) 1fr; grid-template-areas: "top top" "nav main"; }
+.shell { min-height: 100vh; display: grid; grid-template-columns: 220px 1fr; grid-template-rows: calc(var(--topbar-h) + var(--safe-top)) 1fr; grid-template-areas: "top top" "nav main"; }
 .topbar {
   grid-area: top; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px;
-  padding: 0 16px; background: var(--bg-1); border-bottom: 1px solid var(--line);
+  padding: var(--safe-top) max(16px, var(--safe-right)) 0 max(16px, var(--safe-left)); background: var(--bg-1); border-bottom: 1px solid var(--line);
 }
 .topbar__brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .brand { font-weight: 600; letter-spacing: .18em; color: var(--gold); }
 .topbar__actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
-.sidenav { grid-area: nav; position: sticky; top: var(--topbar-h); align-self: start; display: grid; gap: 4px; padding: 16px 12px; }
+.sidenav { grid-area: nav; position: sticky; top: calc(var(--topbar-h) + var(--safe-top)); align-self: start; display: grid; gap: 4px; padding: 16px 12px; }
 .nav-link {
   display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 0 12px; border-radius: 10px;
   color: var(--muted); text-decoration: none; transition: background var(--speed), color var(--speed);
@@ -145,14 +147,17 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .feed__item--deny .feed__action { color: var(--danger); }
 
 .device-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.pairing { justify-items: center; text-align: center; }
+.qr { display: block; width: min(232px, 70vw); height: auto; border-radius: 8px; }
+.steps { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
 .device { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .device--revoked { opacity: .55; }
 .device__name { font-weight: 500; }
 .actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* Modal and toasts */
-.modal-backdrop { position: fixed; inset: 0; z-index: 50; background: #05080dcc; display: grid; place-items: center; padding: 16px; }
-.modal { width: min(100%, 520px); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--bg-1); }
+.modal-backdrop { position: fixed; inset: 0; z-index: 50; background: #05080dcc; display: grid; place-items: center; padding: max(16px, var(--safe-top)) 16px max(16px, var(--safe-bottom)); }
+.modal { width: min(100%, 520px); max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)); overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--bg-1); }
 .modal__head { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 0 20px; }
 .modal__body { padding: 16px 20px 20px; }
 .modal__foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 0 20px 20px; }
@@ -164,7 +169,8 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 /* Phone layout: ≤ 767 px. Navigation moves to a bottom bar. */
 @media (max-width: 767px) {
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; grid-template-areas: "top" "main"; }
-  .topbar { flex-wrap: wrap; padding: 8px 16px; gap: 8px; }
+  /* F-8: the bar stays pinned and its content stays below the status bar. */
+  .topbar { flex-wrap: wrap; padding: calc(8px + var(--safe-top)) max(16px, var(--safe-right)) 8px max(16px, var(--safe-left)); gap: 8px; }
   .topbar__brand { order: 1; }
   .topbar__actions { order: 2; }
   .ws-switch { order: 3; flex-basis: 100%; }
@@ -173,19 +179,21 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   .btn--stop { padding: 0 14px; }
   .sidenav {
     position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; top: auto; display: grid; grid-template-columns: repeat(7, 1fr);
-    gap: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); background: var(--bg-1); border-top: 1px solid var(--line);
+    /* F-8: the bar may reach into the home-indicator area by 14 px; the links stay clear of the indicator itself. */
+    gap: 0; padding: 4px max(4px, var(--safe-right)) max(6px, calc(var(--safe-bottom) - 14px)) max(4px, var(--safe-left));
+    background: var(--bg-1); border-top: 1px solid var(--line);
   }
   .nav-link { flex-direction: column; justify-content: center; gap: 0; padding: 4px 2px; min-height: 52px; font-size: 11px; text-align: center; }
   .nav-link.active { box-shadow: inset 0 3px 0 var(--accent); }
   .nav-link__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .content { padding: 16px 16px calc(var(--bottombar-h) + 24px + env(safe-area-inset-bottom)); }
+  .content { padding: 16px max(16px, var(--safe-right)) calc(var(--bottombar-h) + 24px + var(--safe-bottom)) max(16px, var(--safe-left)); }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .task { grid-template-columns: minmax(0, 1fr); }
   .task__actions { justify-content: flex-start; }
   .task__actions select { flex: 1; min-width: 140px; }
   .feed__item { grid-template-columns: 1fr; }
   .feed__time { grid-row: auto; }
-  .toasts { bottom: calc(var(--bottombar-h) + 16px); right: 16px; }
+  .toasts { bottom: calc(var(--bottombar-h) + 16px + var(--safe-bottom)); right: 16px; }
   .page__title { font-size: 20px; }
   .memory-toolbar { grid-template-columns: minmax(0, 1fr); }
 }
@@ -199,7 +207,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .badge { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
 .badge--warn { color: var(--warn); border-color: var(--warn); }
 .warn { color: var(--warn); }
-.chat-page { max-width: none; grid-template-columns: 280px minmax(0, 1fr); align-items: stretch; height: calc(100dvh - var(--topbar-h) - 48px); }
+.chat-page { max-width: none; grid-template-columns: 280px minmax(0, 1fr); align-items: stretch; height: calc(100dvh - var(--topbar-h) - var(--safe-top) - 48px); }
 .chat-list { overflow: auto; align-content: start; }
 .chat-list__head { display: grid; gap: 12px; }
 .chat-list__items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -245,7 +253,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .md th, .md td { border: 1px solid var(--line); padding: 4px 8px; }
 .md blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
 .chat-notice { padding: 8px 16px; color: var(--warn); border-top: 1px solid var(--line); }
-.composer { display: grid; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg-1); }
+.composer { display: grid; gap: 8px; padding: 10px 12px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--line); background: var(--bg-1); }
 .composer__files { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .composer__files .chip { display: inline-flex; align-items: center; gap: 4px; cursor: default; padding-right: 0; }
 .composer__row { display: flex; gap: 8px; align-items: flex-end; }
@@ -267,7 +275,9 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .meter--exceeded > span { background: var(--danger); }
 
 @media (max-width: 767px) {
-  .chat-page { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 150px - var(--bottombar-h)); }
+  /* The page must not scroll under the chat: both safe areas come off its height (F-8). */
+  .chat-page { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 160px - var(--bottombar-h) - var(--safe-top) - var(--safe-bottom)); }
+  .composer { padding-bottom: 10px; } /* the bottom bar already keeps clear of the home indicator */
   .chat-page--open .chat-list { display: none; }
   .chat-page:not(.chat-page--open) .chat-thread { display: none; }
   .chat-thread__back { display: inline-grid; }
@@ -304,3 +314,16 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .banner--warn p { margin: 0; }
 .backup-item { display: grid; gap: 10px; }
 .backup-folder { overflow-wrap: anywhere; word-break: break-all; }
+
+/* Phase 3M part 2: the app while the laptop does not answer (no side menu, one column). */
+.shell--offline { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
+.content--offline { display: grid; gap: 14px; align-content: start; max-width: 860px; width: 100%; margin: 0 auto; }
+.content--offline .banner { margin-bottom: 0; }
+.offline-messages { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.offline-msg { padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.offline-msg--user { background: var(--navy); justify-self: end; max-width: 85%; }
+.offline-msg--assistant { background: var(--bg-1); max-width: 100%; }
+.offline-msg--queued { border-style: dashed; }
+.link-btn { min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
+.field--inline { min-width: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

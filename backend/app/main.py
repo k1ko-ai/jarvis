@@ -7,6 +7,7 @@ so a phone needs a single URL (D-07).
 from __future__ import annotations
 
 import asyncio
+import mimetypes
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -29,6 +30,7 @@ from app.api import (
     devices,
     health,
     memory,
+    offline,
     projects,
     providers,
     secrets,
@@ -75,15 +77,18 @@ async def _check_providers_forever(runtime: Runtime) -> None:
     """Never assume a model is available: check at startup and then periodically."""
     log = structlog.get_logger("jarvis.providers")
     while True:
+        interval = runtime.settings.llm_check_interval_s
         try:
             async with runtime.sessionmaker() as session:
-                await providers_service.check_all(session, runtime.llm)
+                if await providers_service.check_all(session, runtime.llm):
+                    # e.g. checked a second after waking from sleep, before the network was up (F-6)
+                    interval = min(interval, runtime.settings.llm_retry_interval_s)
             await chat.purge_expired_uploads(runtime)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # a failing check must never stop the backend
             log.warning("provider_check_failed", error_type=type(exc).__name__)
-        await asyncio.sleep(runtime.settings.llm_check_interval_s)
+        await asyncio.sleep(interval)
 
 
 async def _record_restore(session: AsyncSession, state: dict[str, Any]) -> None:
@@ -130,6 +135,7 @@ def _default_embedder(settings: Settings) -> Embedder | None:
 
 
 def _mount_frontend(app: FastAPI, dist: Path) -> None:
+    mimetypes.add_type("application/manifest+json", ".webmanifest")  # PWA (Phase 3M)
     index = dist / "index.html"
     root = dist.resolve()
 
@@ -141,6 +147,10 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
             raise ApiError(404, "not_found", "Frontend is not built; run npm run build in frontend/")
         candidate = (root / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(root):
+            if path == "sw.js":  # the service worker must update as soon as a new build is served
+                return FileResponse(
+                    candidate, media_type="text/javascript", headers={"Cache-Control": "no-cache"}
+                )
             return FileResponse(candidate)
         return FileResponse(index, headers={"Cache-Control": "no-store"})
 
@@ -249,8 +259,8 @@ def create_app(
     )
     app.add_middleware(
         OriginHostMiddleware,
-        allowed_origins=resolved.allowed_origins,
-        allowed_hosts=resolved.allowed_hosts,
+        allowed_origins=resolved.effective_allowed_origins(),
+        allowed_hosts=resolved.effective_allowed_hosts(),
     )
     install_error_handlers(app)
     app.state.settings = resolved
@@ -272,6 +282,7 @@ def create_app(
         chat,
         memory,
         backups,
+        offline,
         ws,
     ):
         api.include_router(module.router)

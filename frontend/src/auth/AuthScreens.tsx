@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useErrorText } from "../components/Toasts";
+import { pairingCodeFrom } from "../lib/ios";
 import { useAuth } from "./AuthProvider";
 
 const PIN_RE = /^\d{4,12}$/;
 
-function Frame({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
+export function Frame({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
   return (
     <main className="auth">
       <section className="auth__card" aria-labelledby="auth-title">
@@ -37,7 +38,7 @@ function PinInput({ label, value, onChange, autoFocus }: { label: string; value:
   );
 }
 
-function PinForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit(pin: string): Promise<void> }) {
+export function PinForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit(pin: string): Promise<void> }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [pin, setPin] = useState("");
@@ -122,16 +123,98 @@ export function LockScreen() {
   );
 }
 
-export function UnpairedScreen({ reason }: { reason: "new" | "revoked" | "invalid_link" }) {
+type UnpairedReason = "new" | "revoked" | "invalid_link" | "install_first";
+
+export function UnpairedScreen({ reason, link }: { reason: UnpairedReason; link?: string }) {
   const { t } = useTranslation();
+  if (reason === "install_first" && link) return <InstallFirstScreen link={link} />;
   const text = reason === "new" ? t("auth.welcomeText") : reason === "revoked" ? t("auth.revoked") : t("errors.invalid_launch_code");
-  return <Frame title={t("auth.welcomeTitle")} text={text} />;
+  return (
+    <Frame title={t("auth.welcomeTitle")} text={text}>
+      <PasteLinkForm />
+    </Frame>
+  );
 }
 
-export function ConnectingScreen({ offline, onRetry }: { offline: boolean; onRetry(): void }) {
+/** For the app on the iPhone Home Screen: a QR opens Safari, so the link is pasted here. */
+function PasteLinkForm() {
+  const { t } = useTranslation();
+  const errorText = useErrorText();
+  const { pairWith } = useAuth();
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const code = pairingCodeFrom(text);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!code) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await pairWith(code);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="stack" onSubmit={submit}>
+      <label className="field"><span>{t("auth.pasteLink")}</span>
+        <input type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+      </label>
+      {error && <p className="form-error">{error}</p>}
+      <button type="submit" className="btn btn--primary" disabled={!code || busy}>{t("auth.pair")}</button>
+    </form>
+  );
+}
+
+/** A pairing link opened in a Safari tab on iPhone: the code is kept for the installed app. */
+function InstallFirstScreen({ link }: { link: string }) {
+  const { t } = useTranslation();
+  const errorText = useErrorText();
+  const { pairWith } = useAuth();
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
+  async function pairHere() {
+    try {
+      await pairWith(link.split("#pair=")[1] ?? "");
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
+  return (
+    <Frame title={t("auth.installTitle")} text={t("auth.installText")}>
+      <ol className="steps small">
+        <li>{t("auth.installStep1")}</li>
+        <li>{t("auth.installStep2")}</li>
+        <li>{t("auth.installStep3")}</li>
+      </ol>
+      <button type="button" className="btn btn--primary" onClick={() => void copy()}>{copied ? t("settings.addDeviceCopied") : t("settings.addDeviceCopy")}</button>
+      <button type="button" className="btn" onClick={() => void pairHere()}>{t("auth.pairInSafari")}</button>
+      {error && <p className="form-error">{error}</p>}
+    </Frame>
+  );
+}
+
+export function ConnectingScreen({ offline, wiped, onRetry, children }: { offline: boolean; wiped?: boolean; onRetry(): void; children?: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <Frame title={offline ? t("app.backendDown") : t("auth.connecting")}>
+    <Frame title={offline ? t("app.backendDown") : t("auth.connecting")} text={wiped ? t("offline.wiped") : undefined}>
+      {children}
       {offline && <button type="button" className="btn btn--primary" onClick={onRetry}>{t("app.retry")}</button>}
     </Frame>
   );

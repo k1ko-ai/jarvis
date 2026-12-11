@@ -289,3 +289,51 @@ async def test_startup_check_marks_status(app_client: TestClient, me: Device, fa
         "error",
         "provider_not_configured",
     )
+
+
+async def test_check_all_reports_failures_that_pass_on_their_own(
+    app_client: TestClient, me: Device, factory: FakeFactory
+) -> None:
+    from app.services.providers import check_all
+
+    add(app_client, me)
+    runtime = app_client.app.state.runtime  # type: ignore[attr-defined]
+    async with runtime.sessionmaker() as session:
+        assert await check_all(session, runtime.llm) is False
+    factory.instances["openai"].list_models_error = "auth"  # a wrong key does not fix itself
+    async with runtime.sessionmaker() as session:
+        assert await check_all(session, runtime.llm) is False
+    factory.instances["openai"].list_models_error = "connection"  # no network yet after sleep
+    async with runtime.sessionmaker() as session:
+        assert await check_all(session, runtime.llm) is True
+
+
+async def test_background_check_retries_soon_after_a_network_failure(
+    app_client: TestClient, me: Device, factory: FakeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-6: woken from sleep, the check ran before Wi-Fi was up. Try again in a minute, not an hour."""
+    import asyncio
+
+    from app import main as main_module
+
+    add(app_client, me)
+    runtime = app_client.app.state.runtime  # type: ignore[attr-defined]
+    hourly = runtime.settings.model_copy(update={"llm_check_interval_s": 3600})
+    monkeypatch.setattr(runtime, "settings", hourly)
+    factory.fail_models["openai"] = "connection"
+    sleeps: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        factory.instances["openai"].list_models_error = None  # the network is up now
+        if len(sleeps) == 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(main_module.asyncio, "sleep", fake_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await main_module._check_providers_forever(runtime)
+    assert sleeps == [60, 3600]
+    status = {
+        p["id"]: p for p in app_client.get("/api/v1/providers/status", headers=me.headers).json()["providers"]
+    }
+    assert (status["openai"]["status"], status["openai"]["status_error"]) == ("ok", None)

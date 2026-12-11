@@ -14,11 +14,10 @@ from pydantic import BaseModel, Field
 
 from app.core.errors import ApiError
 from app.ops import backup
-from app.security.auth import verify_pin
-from app.security.deps import Auth, AuthContext, DbDep, RuntimeDep
+from app.security.deps import Auth, DbDep, RuntimeDep
+from app.security.pin import check_pin
 from app.services import audit
 from app.services import backups as backup_service
-from app.services.settings import get_user
 
 router = APIRouter(prefix="/backups", tags=["backups"])
 
@@ -50,22 +49,6 @@ def _error(exc: backup.BackupError) -> ApiError:
     return ApiError(_STATUS.get(exc.code, 422), exc.code, exc.message)
 
 
-async def _check_pin(runtime: Any, db: DbDep, ctx: AuthContext, pin: str, action: str) -> None:
-    device_id = ctx.session.device_id
-    retry_after = runtime.pin_throttle.retry_after(device_id)
-    if retry_after > 0:
-        raise ApiError(
-            429, "rate_limited", "Too many wrong PIN attempts", {"retry_after_s": round(retry_after)}
-        )
-    user = await get_user(db)
-    if user.pin_hash is None or not verify_pin(user.pin_hash, pin):
-        runtime.pin_throttle.failure(device_id)
-        await audit.append(db, action, decision="deny", data={"device_id": device_id})
-        await db.commit()
-        raise ApiError(401, "invalid_pin", "Wrong PIN")
-    runtime.pin_throttle.success(device_id)
-
-
 @router.get("")
 async def list_backups(_ctx: Auth, runtime: RuntimeDep) -> dict[str, Any]:
     return await asyncio.to_thread(backup_service.status, runtime)
@@ -74,7 +57,7 @@ async def list_backups(_ctx: Auth, runtime: RuntimeDep) -> dict[str, Any]:
 @router.put("/password")
 async def set_password(body: PasswordIn, ctx: Auth, runtime: RuntimeDep, db: DbDep) -> dict[str, Any]:
     """Write-only. Changing it affects new backups only: older files keep their old password."""
-    await _check_pin(runtime, db, ctx, body.pin, "backup.password")
+    await check_pin(runtime, db, ctx, body.pin, "backup.password")
     if not getattr(runtime.secrets, "writable", True):
         raise ApiError(409, "secret_store_read_only", "The secret store on this computer is read-only")
     replaced = backup_service.password_set(runtime.secrets)
@@ -109,7 +92,7 @@ async def restore_backup(
     backup_id: str, body: PinIn, ctx: Auth, runtime: RuntimeDep, db: DbDep
 ) -> dict[str, Any]:
     """Checks the PIN, the password and the file now; the restore itself runs at the next start."""
-    await _check_pin(runtime, db, ctx, body.pin, "backup.restore_request")
+    await check_pin(runtime, db, ctx, body.pin, "backup.restore_request")
     try:
         path = backup.resolve(backup_service.backups_dir(runtime.settings), backup_id)
         await asyncio.to_thread(backup.verify, path, backup_service._password(runtime.secrets))

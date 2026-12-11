@@ -23,4 +23,6 @@ def health(request: Request) -> dict[str, object]:
         "kill_switch": bool(runtime and runtime.kill_switch_active),
         "uptime_s": int(time.monotonic() - runtime.started) if runtime else 0,
         "memory": runtime.memory.status() if runtime else None,
+        # Phase 3M: "tailnet" when the phone may reach JARVIS through `tailscale serve`.
+        "remote_access": "tailnet" if request.app.state.settings.tailnet_host else "off",
     }

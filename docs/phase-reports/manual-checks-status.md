@@ -2,7 +2,7 @@
 
 Snapshot of the owner's manual acceptance checks, to resume after a break.
 The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9) and
-[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-07, 16:00.
+[phase-2.md](phase-2.md) (R2, section 9) and [phase-3.md](phase-3.md) (R3, section 9.1). Status as of 2026-12-11.
 
 ## Pull requests
 
@@ -10,7 +10,161 @@ The full check lists and evidence are in [phase-1.md](phase-1.md) (R1, section 9
 |----|---------|-------|
 | #5 | Phase 2: AI chat, providers, reports | merged into `main` |
 | #6 | Fixes found in R2 (R2-6 truncated replies, R2-14 offline chat), live test fix, R1/R2 results | merged into `main` (58fbcec) |
-| #7 | Phase 3 (Memory), branch `phase-3/memory` | open; the owner merges it when CI is green, not Claude |
+| #7 | Phase 3 (Memory), branch `phase-3/memory` | merged into `main` by the owner (7803282) |
+
+## M1 (Phase 3M part 1, phone over Tailscale): in progress
+
+Branch `phase-3m/mobile`. Steps: [phase-3m-owner-steps.md](phase-3m-owner-steps.md). Status as of 2026-12-10.
+
+| # | Check | Result |
+|---|-------|--------|
+| M1-1 | `scripts\test.ps1` | PASS (run by Claude on the laptop, Part 3 commit 32a60fd) |
+| M1-2 | `tailscale serve` + `tailscale-check.ps1` | PASS: `https://saodat.tail4ef838.ts.net` → `http://127.0.0.1:8000`, tailnet only, no Funnel |
+| M1-3 | iPhone paired through «Добавить устройство» | PASS: iPhone in the same tailnet as the laptop (Tailscale account of the laptop); device «iPhone» connected 2026-12-10 13:18 UTC; JARVIS works in **Chrome** on the iPhone |
+| M1-4 | Icon on the Home Screen, PIN asked on reopen | PASS (owner, 2026-12-11): icon added through Safari, paired by pasting the link from «Добавить устройство» (device «iPhone» connected 2026-12-10 19:23 UTC; the earlier Chrome-tab device is revoked). PIN on reopen is seen again in M2 stage 15 |
+| M1-5 | Over mobile internet, live sync with the laptop | PASS (owner, 2026-12-11): Wi-Fi off, mobile data (3G), JARVIS «В сети», the AI chat answered «привет» (messages from the iPhone stored 11:44:54 and 11:46:55 UTC, checked by Claude in the DB read-only). One drop to «Ноутбук недоступен» on the way: the laptop did not sleep (no power events, on AC, backend answered throughout); the iPhone stopped sending after 11:46:31 UTC — a phone-side drop. Finding F-8 seen on this screen |
+| M1-6 | Without Tailscale it does not open | PASS (owner, 2026-12-11): VPN off in Tailscale → «Ноутбук недоступен — работаю офлайн»; VPN on → «В сети» again |
+| M1-7 | Revoke reaches the iPhone within a second | PASS (owner, 2026-12-11 17:50–17:51 local): iPhone revoked from the laptop and paired again |
+
+Note: on iPhone every browser, Chrome included, is WebKit, and an app added to the Home Screen
+keeps its own storage, separate from the browser tab. Offline mode (part 2) works only in the
+Home Screen app, so M1-4 comes before part 2.
+
+## M2 (Phase 3M part 2, offline mode on the iPhone): in progress
+
+Owner on the iPhone 17 Pro Max, Home Screen app, 2026-12-11 around 00:30–00:45 Tashkent time
+(2026-12-10 ~19:30–19:45 UTC). Laptop on, JARVIS with commits 0ff587a (part 2) and 4c8a781 (F-6).
+
+| # | Check | Result |
+|---|-------|--------|
+| M2-1 | Stage 14: offline mode switched on with the PIN | PASS: «Включён», «Копия от 11 дек., 00:31» (owner photo) |
+| M2-2 | Stage 15: Tailscale VPN off on the iPhone → «Ноутбук недоступен — работаю офлайн» | PASS (owner): banner shown, VPN switched off in the Tailscale app («Not Connected») |
+| M2-3 | Stage 15: chat, tasks and memory readable offline; a task queued | PASS (owner): chat, tasks and memory visible; task «Тест оффлайн 1» created offline. A chat message through the queue was not tried by hand (covered by the e2e test «offline mode: … catches up exactly once») |
+| M2-4 | Stage 16: VPN on again → the queue reaches the laptop exactly once | PASS (owner, checked by Claude in the DB read-only): one task «Тест оффлайн 1», `client_task_id` 01M9GQCVXAEABVB3PV63J1WPV7, created 2026-12-10 19:40:16 UTC, no duplicate |
+| M2-5 | Stage 17: «Выйти и стереть данные» | PASS (owner, 2026-12-11; checked by Claude in the DB read-only): device «iPhone» 01M9GPJ9F785… revoked 11:36:36 UTC; the iPhone paired again as a new device 01M9JEC4746S… at 11:38:48 UTC |
+
+## M3 (Phase 3M part 3: autostart)
+
+| # | Check | Result |
+|---|-------|--------|
+| M3-1 | Stage 11: `power-settings.ps1`, the laptop stays awake on AC | PASS (owner, 2026-12-11): green «OK: while plugged in, the laptop stays awake and JARVIS stays reachable» |
+| M3-2 | Stage 12: the laptop browser paired to http://127.0.0.1:8000 | PASS (owner, 2026-12-11, photo 18:42 local): JARVIS home with the owner's data on 127.0.0.1:8000; new device «Windows» 01M9JNDF0V58… paired 13:41:52 UTC (checked by Claude in the DB read-only) |
+| M3-3 | Stage 13: autostart, JARVIS answers after a reboot with nothing started by hand | PASS (owner, 2026-12-12, SignIn mode). Startup mode refused the password (Microsoft account, see F-9), so `install-autostart.ps1 -Mode SignIn` → «Task created»; task `\JARVIS\JARVIS backend` Ready, logon trigger, user trave, Limited, runs `backend\.venv\Scripts\pythonw.exe -m app.ops.supervise` (checked by Claude). Reboot check: Windows booted 01:27:26 local, the task started 01:27:46, backend `start` 01:27:58 (autostart.log, 20:27:58 UTC), port 8000 held by the process the task started, health `ok`, memory unlocked; JARVIS opened on the laptop and on the iPhone («В сети», photos 01:31–01:33). JARVIS starts after sign-in to Windows, not before it |
+
+### Находки фазы 3M
+
+**F-6. Статус провайдеров на главной устаревает: «Ошибка», хотя чат отвечает** (найдено владельцем
+2026-12-10 на iPhone; исправлено 2026-12-10, коммит 4c8a781; **перепроверено владельцем 2026-12-11:
+PASS** — оба провайдера на главной «Работает»; в базе `ok` с 19:39 UTC).
+
+- Что видно: на главной у k1ko-ai и Open-Ai стоит «Ошибка», а чат через k1ko-ai ·
+  claude-sonnet-5-5 отвечает нормально.
+- Причина (проверено по журналам): ноутбук ушёл в ждущий режим в 18:23 и проснулся в 22:41:21
+  (журнал Windows, Kernel-Power 506/507). Часовая проверка провайдеров сработала в 22:41:22, через
+  секунду после пробуждения, когда сети ещё не было; оба провайдера получили `provider_unavailable`
+  (в базе: `status_checked_at` 17:41 UTC). Этот статус держится до следующей проверки через час, а
+  успешный ответ в чате его не обновляет.
+- Исправление: (1) успешный ответ модели сразу ставит провайдеру «Работает» (неудачный ответ — нет);
+  (2) если проверка не прошла из-за сети, таймаута или лимита, следующая будет через минуту, а не
+  через час (`llm_retry_interval_s`, по умолчанию 60 с). Пункт (3) — отдельно ждать сеть после
+  пробуждения — не понадобился: повтор через минуту закрывает этот случай. Ошибка ключа
+  (`provider_auth`) по-прежнему проверяется раз в час. Тесты: `test_a_reply_clears_a_stale_provider_error`,
+  `test_a_failed_reply_does_not_mark_the_provider_working` (test_chat.py),
+  `test_check_all_reports_failures_that_pass_on_their_own`,
+  `test_background_check_retries_soon_after_a_network_failure` (test_providers.py).
+- Почему ноутбук спал (журнал Windows): в 17:45 он был отключён от зарядки, в 18:23 закрыли
+  крышку; от батареи закрытая крышка означает сон (эту настройку `power-settings.ps1` не меняет).
+  Разбудили кнопкой питания в 22:41, зарядку подключили в 22:41:49. Это не ошибка JARVIS, но пока
+  ноутбук спит, телефон до JARVIS не достучится: для доступа с телефона ноутбук должен быть на
+  зарядке.
+
+**F-7. На iPhone страница увеличивается после нажатия на поле ввода** (найдено при M2-1,
+2026-12-11; исправлено 2026-12-11, коммит 2f1eb4a; **перепроверено владельцем 2026-12-11: PASS** —
+при нажатии на поле страница не увеличивается).
+
+- Что видно: после ввода PIN в «Офлайн-режим на этом устройстве» экран остаётся приближенным,
+  справа обрезаны «Включён» и вкладка «Настройки»; вернуть масштаб можно только щипком.
+- Причина: iOS сам приближает страницу, когда фокус попадает в поле со шрифтом меньше 16 px; у нас
+  поля наследуют 15 px (`app.css`: `html, body { font-size: 15px }`, `input { font: inherit }`).
+- Предлагаемое исправление: шрифт полей ввода, списков и textarea не меньше 16 px (запрет масштаба
+  через `maximum-scale` не применять — он мешает людям, которым нужно увеличение). Тест: e2e
+  проверяет вычисленный `font-size` ≥ 16 px у всех полей на экранах телефона.
+- Исправлено: в `app.css` у `input, select, textarea` задано `font-size: 16px` (масштаб не
+  запрещён). Тест `expectInputsAtLeast16px` (e2e/helpers.ts) идёт вместе с проверкой 44 px на
+  каждом экране телефона и отдельно на поле PIN офлайн-режима. Без исправления тест падает
+  (находит 9 полей по 15 px). `scripts\test.ps1`: ALL TESTS PASSED.
+- Перепроверка: на iPhone открыть JARVIS со значка, нажать в любое поле (PIN, сообщение в чате,
+  новая задача) — страница не должна увеличиваться, «Настройки» и «Включён» видны целиком.
+
+**F-8. На iPhone верхняя панель уходит под строку состояния, под нижней панелью лишний отступ**
+(найдено владельцем 2026-12-11 во время M1-5, приложение со значка «Домой»; исправлено 2026-12-11,
+коммит f6bd9fb; перепроверка 1: FAIL; исправление 2; **перепроверка 2 владельцем 2026-12-11: PASS**).
+
+- Что видно: при прокрутке верхняя панель (JARVIS, пространство, кнопки) уезжает под часы и
+  батарею iPhone и частично скрывается; приходится тянуть экран вниз. Под нижней панелью лишнее
+  пустое место.
+- Причина: приложение со значка рисует под строкой состояния и полоской «Домой»
+  (`viewport-fit=cover`, `black-translucent`), а верхняя панель не делала отступ на безопасную
+  зону сверху (`safe-area-inset-top`). Снизу нижняя панель добавляла всю безопасную зону (34 px)
+  плюс 4 px. На экране чата высота не учитывала безопасные зоны, и прокручивалась вся страница.
+- Исправлено: безопасные зоны — переменные `--safe-top/right/bottom/left` (`tokens.css`).
+  Верхняя панель закреплена сверху, её фон заходит под строку состояния, содержимое ниже неё;
+  нижняя панель заходит в зону полоски «Домой» не больше чем на 14 px (ссылки не ближе 20 px к
+  нижнему краю); высота чата, окна, всплывающие сообщения и экран входа учитывают безопасные
+  зоны. Масштаб не запрещён.
+- Тест (`phase3m.spec.ts`, профили iPhone 17 Pro Max и телефон 390×844): задаёт безопасные зоны
+  iPhone 17 Pro Max (сверху 62 px, снизу 34 px; сам Playwright их не эмулирует), прокручивает
+  «Настройки» и проверяет, что панель у верхнего края, её содержимое ниже 62 px, нижняя панель
+  у нижнего края с отступом 20–34 px под ссылками, а экран чата не прокручивается целиком.
+  Без исправления тест падает (содержимое панели на 19 px).
+- Известное ограничение: в iOS 26 у приложений со значка бывает лишнее место снизу из-за ошибки
+  WebKit (частично исправлено Apple в iOS 26.1). Если отступ снизу останется после исправления,
+  это, скорее всего, она.
+- Перепроверка: закрыть JARVIS (смахнуть вверх) и открыть со значка; прокрутить «Настройки»
+  вниз и вверх — панель с JARVIS и кнопками всё время видна целиком под часами; под нижней
+  панелью нет большого пустого места; в чате поле ввода видно над нижней панелью.
+- Перепроверка 1 (владелец, 2026-12-11, после M1-7, JARVIS закрыт и открыт со значка): FAIL. Строка
+  JARVIS/«В сети»/замок/красная кнопка под часами даже без прокрутки, видна только строка «Personal»;
+  под нижней панелью пустая полоса. Новая сборка до iPhone дошла (журнал: 12:51:01 UTC iPhone загрузил
+  `index-mnhW8Owv.css` с `--safe-top`). Вывод: в приложении со значка iOS отдаёт
+  `env(safe-area-inset-top)` = 0 при `black-translucent`, поэтому отступ не появляется. Тест этого не
+  видел: Playwright не эмулирует безопасные зоны, тест подставлял 62 px сам.
+- Исправление 2 (2026-12-11): строка состояния `black` вместо `black-translucent` (`index.html`): iOS
+  сам начинает страницу ниже часов, от `env(safe-area-inset-top)` это не зависит. iOS запоминает стиль
+  при добавлении значка, поэтому значок нужно добавить заново. В «Настройки → Устройства» добавлена
+  строка «Экран»: со значка ли открыт JARVIS, безопасные зоны сверху и снизу, размеры окна и экрана —
+  то, что сообщает сам iPhone; по ней разбираем нижнюю полосу. Тесты: `index.html` со стилем `black`,
+  строка «Экран» (e2e), измерение экрана (unit), скриншоты верха в тесте F-8.
+- Перепроверка 2: удалить значок JARVIS, добавить заново через Safari (этап 6), подключить; старое
+  «iPhone» на ноутбуке отозвать. Прислать фото верха, низа и строки «Экран» из «Настроек».
+- Перепроверка 2 (владелец, 2026-12-11, новый значок «Домой»): PASS. Верх целиком виден под часами,
+  при прокрутке не уезжает; нижнее меню у самого низа, без пустой полосы.
+
+**F-9. `install-autostart.ps1` написал «Task created», хотя Windows отклонила задачу** (найдено при
+M3-3, 2026-12-11/12; исправлено; **проверено владельцем 2026-12-12: PASS** — на неверный пароль ERROR без ложного «Task created»).
+
+- Что видно: в PowerShell от имени администратора `Register-ScheduledTask` ответил «Неверное имя
+  пользователя или пароль» (0x8007052e), а следом зелёная строка `Task created: \JARVIS\JARVIS backend
+  (Startup).`; `Get-ScheduledTask -TaskPath '\JARVIS\'` задачу не находит.
+- Причина: команды модуля ScheduledTasks (CIM) не учитывают `$ErrorActionPreference = 'Stop'`,
+  заданное в скрипте, поэтому ошибка не попадала в `catch`. Та же ошибка была в
+  `uninstall-autostart.ps1` (мог написать «removed», не удалив задачу).
+- Исправлено: у всех команд планировщика `-ErrorAction Stop`; «Task created» только после того, как
+  задача найдена в планировщике; `uninstall` проверяет, что задачи больше нет.
+- Тест `backend/tests/test_autostart_scripts.py` (только Windows): копии скриптов с подменёнными
+  командами планировщика (ошибка «неверный пароль», задача не появилась, удаление отклонено) и
+  проверка текста: у каждой команды планировщика `-ErrorAction Stop`. На старых скриптах падают 4
+  теста из 6. Первая версия теста по ошибке создала настоящую задачу `\JARVIS\JARVIS backend`
+  (SignIn, программа во временной папке pytest, ни разу не запускалась): Claude её удалил, тест
+  переписан так, чтобы подмены нельзя было перекрыть, и после каждого теста проверяет планировщик.
+- Почему Windows отклонила пароль: учётная запись Microsoft, включён вход только через Windows Hello
+  (`DevicePasswordLessBuildVersion = 2`); в этом режиме вход по паролю для задачи, скорее всего,
+  невозможен. Варианты для M3-3: запуск при входе (`-Mode SignIn`) или выключить «только Windows
+  Hello» — владелец выключил «только Windows Hello» (2026-12-12), но пароль задаче всё равно не
+  подошёл; поставлен запуск при входе (`-Mode SignIn`), он пароля не требует.
+- Живая проверка исправления (владелец, 2026-12-12 00:53): исправленный скрипт на отклонённый пароль
+  написал `ERROR: Windows did not accept the task: Неверное имя пользователя или пароль.`, без
+  «Task created». `scripts\test.ps1`: ALL TESTS PASSED.
 
 ## R3 (Phase 3): finished
 

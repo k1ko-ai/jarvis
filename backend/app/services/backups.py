@@ -145,9 +145,17 @@ def before_migrations(settings: Settings, secrets: SecretStore) -> dict[str, Any
             log.error("backup_restore_failed", backup=state["backup"], code=exc.code)
         else:
             if applied is not None:
-                if applied.memory_key:
-                    secrets.set(backup.MEMORY_KEY_SECRET, applied.memory_key)
-                state.update(ok=True, pre_restore=applied.pre_restore, error=None)
+                memory_key = "kept"
+                if applied.memory_key and secrets.get(backup.MEMORY_KEY_SECRET) != applied.memory_key:
+                    if getattr(secrets, "writable", True):
+                        secrets.set(backup.MEMORY_KEY_SECRET, applied.memory_key)
+                        memory_key = "restored"
+                    else:
+                        # A read-only store (JARVIS_SECRET_* variables): the owner must copy the
+                        # key into the host settings; memory stays locked until then.
+                        memory_key = "not_storable"
+                        log.error("backup_memory_key_not_storable", backup=applied.backup)
+                state.update(ok=True, pre_restore=applied.pre_restore, error=None, memory_key=memory_key)
                 log.warning("backup_restored", backup=applied.backup, pre_restore=applied.pre_restore)
     copy = backup.pre_migration_copy(settings.database_path, folder, head_revision())
     if copy is not None:

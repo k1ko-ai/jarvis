@@ -1,4 +1,4 @@
-"""ORM mappings. The schema itself is owned by Alembic migrations (0001–0003, Phases 1–3)."""
+"""ORM mappings. The schema itself is owned by Alembic migrations (0001–0004, Phases 1–3M)."""
 
 from __future__ import annotations
 
@@ -93,6 +93,7 @@ class Task(Base):
     follow_up_at: Mapped[str | None]
     origin: Mapped[str] = mapped_column(default="manual")
     conversation_id: Mapped[str | None] = mapped_column(default=None)
+    client_task_id: Mapped[str | None] = mapped_column(default=None)  # Phase 3M: the phone's outbox id
     created_at: Mapped[str]
     started_at: Mapped[str | None]
     completed_at: Mapped[str | None]

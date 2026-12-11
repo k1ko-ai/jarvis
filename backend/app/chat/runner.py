@@ -608,6 +608,7 @@ class ChatRunner:
                         self.text.append(refusal)
                         await self.emit({"type": "chat.delta", "text": refusal})
             ok, error_code = True, None
+            await provider_svc.mark_answered(self.session, target.provider)
         except LLMError as exc:
             error_code = exc.api_code
             raise

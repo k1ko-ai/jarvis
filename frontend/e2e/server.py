@@ -66,6 +66,9 @@ def main() -> None:
         env="test", port=port, data_dir=data_dir, frontend_dist=REPO / "frontend" / "dist",
         secret_backend="memory", log_level="WARNING",
         memory_embedder="off",  # no model download in browser tests: memory uses full-text search
+        # All servers start at once and the iPhone project runs last, minutes later: its launch
+        # codes must still be valid then (the 5-minute limit itself is tested in pytest).
+        launch_code_ttl_s=3600,
     )
     app = create_app(
         settings, secret_store=MemorySecretStore(), print_launch_link=False, provider_factory=fake_factory

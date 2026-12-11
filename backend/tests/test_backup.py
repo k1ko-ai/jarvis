@@ -102,7 +102,7 @@ def test_backup_file_is_encrypted_and_opens_only_with_its_password(tmp_path: Pat
     opened = backup.open_backup(tmp_path / "b" / item.id, TEST_PASSWORD)
     assert opened.database.startswith(b"SQLite format 3")
     assert opened.secrets == {"memory.key": "KEY-synthetic"}
-    assert opened.manifest["schema_revision"] == "0003_phase3_memory"
+    assert opened.manifest["schema_revision"] == "0004_phase3m_mobile"
     assert opened.manifest["counts"]["alembic_version"] == 1
 
     with pytest.raises(backup.WrongPassword) as wrong:
@@ -171,13 +171,13 @@ def test_newest_special_copy_is_kept_even_when_old() -> None:
 def test_pre_migration_copy_is_made_only_when_a_migration_is_pending(tmp_path: Path) -> None:
     database = tmp_path / "jarvis.db"
     upgrade_database(database, "0002_phase2_chat")
-    copy = backup.pre_migration_copy(database, tmp_path / "b", "0003_phase3_memory")
+    copy = backup.pre_migration_copy(database, tmp_path / "b", "0004_phase3m_mobile")
     assert copy is not None and copy.name.endswith("-0002_phase2_chat.db")
     with sqlite3.connect(copy) as connection:
         assert backup.schema_revision(connection) == "0002_phase2_chat"
     connection.close()
     upgrade_database(database)
-    assert backup.pre_migration_copy(database, tmp_path / "b", "0003_phase3_memory") is None
+    assert backup.pre_migration_copy(database, tmp_path / "b", "0004_phase3m_mobile") is None
     assert backup.pre_migration_copy(tmp_path / "missing.db", tmp_path / "b", "x") is None
 
 
@@ -345,6 +345,53 @@ def test_restore_on_a_new_computer_brings_the_memory_key(
         assert memory.status_code == 200 and [i["content"] for i in memory.json()["items"]] == [
             "Любимый чай зелёный"
         ]
+
+
+class _ReadOnlyStore(MemorySecretStore):
+    """Like the env backend on Linux hosts: values come from JARVIS_SECRET_* and cannot be set."""
+
+    backend = "env"
+    writable = False
+
+    def set(self, name: str, value: str) -> None:
+        raise AssertionError(f"a read-only store must not be written ({name})")
+
+
+@pytest.mark.parametrize("same_key", [True, False])
+def test_restore_into_a_read_only_secret_store(
+    data_dir: Path, tmp_path: Path, clock: FakeClock, same_key: bool
+) -> None:
+    """Phase 3M portability: a host whose secrets are environment variables can restore."""
+    old = MemorySecretStore()
+    with TestClient(_app(data_dir, clock, old)) as client:
+        me = pair_device(client, "Laptop")
+        ws = _seed(client, me)
+        _set_password(client, me)
+        item = client.post("/api/v1/backups", headers=me.headers).json()
+        token = me.device_token
+
+    new_dir = tmp_path / "linux-host"
+    (new_dir / "backups").mkdir(parents=True)
+    (new_dir / "backups" / item["id"]).write_bytes((data_dir / "backups" / item["id"]).read_bytes())
+    fresh = _ReadOnlyStore()
+    MemorySecretStore.set(fresh, "backup.password", TEST_PASSWORD)
+    if same_key:  # the owner copied the key into the host settings
+        MemorySecretStore.set(fresh, KEY_SECRET_NAME, old.get(KEY_SECRET_NAME) or "")
+    backup.stage_restore(new_dir, item["id"], "setup")
+    with TestClient(_app(new_dir, clock, fresh)) as client:  # type: ignore[arg-type]
+        state = client.app.state.runtime.restore_state  # type: ignore[attr-defined]
+        assert state["ok"] is True
+        assert state["memory_key"] == ("kept" if same_key else "not_storable")
+        session = client.post("/api/v1/auth/session", json={"device_token": token, "pin": TEST_PIN})
+        me = Device(me.device_id, token, session.json()["session_token"])
+        tasks = client.get("/api/v1/tasks", headers={**me.headers, "X-Workspace-Id": ws})
+        assert tasks.status_code == 200  # the data itself is back either way
+        memory = client.get("/api/v1/memory", headers={**me.headers, "X-Workspace-Id": ws})
+        if same_key:
+            assert [i["content"] for i in memory.json()["items"]] == ["Любимый чай зелёный"]
+        else:
+            # locked, never wrong: nothing is read or written until the owner sets the key
+            assert memory.json()["error"]["code"] == "memory_locked", memory.text
 
 
 def test_restore_with_a_wrong_password_leaves_the_database_alone(

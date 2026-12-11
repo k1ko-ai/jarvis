@@ -1,4 +1,4 @@
-"""Auth endpoints: bootstrap (launch code → device token), session, PIN, unlock, lock."""
+"""Auth endpoints: bootstrap (launch or pairing code → device token), session, PIN, unlock, lock."""
 
 from __future__ import annotations
 
@@ -65,7 +65,11 @@ class PinChangeIn(BaseModel):
 
 @router.post("/bootstrap", status_code=201)
 async def bootstrap(body: BootstrapIn, runtime: RuntimeDep, db: DbDep) -> BootstrapOut:
-    if not runtime.launch_codes.consume(body.code):
+    if runtime.launch_codes.consume(body.code):
+        via = "launch_link"
+    elif runtime.pairing_codes.consume(body.code):
+        via = "pairing"
+    else:
         await audit.append(db, "auth.bootstrap", decision="deny", data={"reason": "invalid_launch_code"})
         await db.commit()
         raise ApiError(401, "invalid_launch_code", "Launch code is invalid, used or expired")
@@ -80,7 +84,11 @@ async def bootstrap(body: BootstrapIn, runtime: RuntimeDep, db: DbDep) -> Bootst
     )
     db.add(device)
     await audit.append(
-        db, "auth.bootstrap", target=device.id, decision="allow", data={"device_name": device.name}
+        db,
+        "auth.bootstrap",
+        target=device.id,
+        decision="allow",
+        data={"device_name": device.name, "via": via},
     )
     await db.commit()
     return BootstrapOut(device_id=device.id, device_token=token)

@@ -24,6 +24,14 @@ export function getSessionToken(): string | null {
   return sessionToken;
 }
 
+const networkListeners = new Set<() => void>();
+
+/** Called when a request cannot reach the laptop at all (Phase 3M: the offline check starts at once). */
+export function onNetworkError(listener: () => void): () => void {
+  networkListeners.add(listener);
+  return () => networkListeners.delete(listener);
+}
+
 /** Called on 401 (session gone) and 423 (locked) so the auth layer can react. */
 export function onAuthError(listener: Listener): () => void {
   authListeners.add(listener);
@@ -56,6 +64,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    networkListeners.forEach((listener) => listener());
     throw new ApiError(0, "network", "Network error");
   }
   if (response.status === 204) return undefined as T;
@@ -70,7 +79,10 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     const err = (payload as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
     // The backend always answers errors with a JSON envelope. A bare 502/503/504 comes from something in
     // between (the dev server's proxy while the backend is stopped): the backend is unreachable (R1-13).
-    if (!err && GATEWAY_ERRORS.has(response.status)) throw new ApiError(0, "network", "Network error");
+    if (!err && GATEWAY_ERRORS.has(response.status)) {
+      networkListeners.forEach((listener) => listener());
+      throw new ApiError(0, "network", "Network error");
+    }
     const error = new ApiError(response.status, err?.code ?? "internal_error", err?.message ?? response.statusText, err?.details ?? {});
     const sessionGone = response.status === 401 && error.code === "unauthorized";
     if (options.auth !== false && (sessionGone || response.status === 423)) {

@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0F1521" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <!-- F-8: "black", not "black-translucent": iOS then starts the page below the status bar itself. The
+         Home Screen app on iOS 26 reported env(safe-area-inset-top) = 0, so the page went under the clock.
+         iOS reads this when the icon is added: after a change, add the icon again. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="JARVIS" />
     <title>JARVIS</title>
   </head>
   <body>

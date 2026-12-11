@@ -8,6 +8,9 @@ host = "127.0.0.1"
 port = 8000
 log_level = "INFO"
 data_dir = ".jarvis-data"     # relative to the repository root; Windows production path is configured later
+# Phase 3M: the laptop's Tailscale name (MagicDNS), without https:// and without a port. Set it to let the
+# phone in through `tailscale serve` (HTTPS inside your tailnet only); leave it out to keep phone access off.
+# tailnet_host = "zenbook.tail1234.ts.net"
 
 [logging]                  # Phase 0
 file_max_mb = 10

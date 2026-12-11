@@ -298,6 +298,11 @@ test("devices: a second device is renamed, then revoked and signed out in real t
   await expect(phone.getByText("Устройство отозвано")).toBeVisible();
   await expect(devices.locator(".device", { hasText: "Телефон" })).toContainText("Отозвано");
   await phone.context().close();
+
+  // Phase 3M: "Add device" asks for the PIN first (the full pairing flow is in phase3m.spec.ts).
+  await cov.click(devices.getByRole("button", { name: "+ Добавить устройство" }));
+  await expect(modal().getByRole("button", { name: "Получить код" })).toBeDisabled();
+  await cov.click(modal().getByRole("button", { name: "Закрыть" }));
 });
 
 test("activity lists audit events", async () => {
@@ -334,6 +339,21 @@ test("Phase 2 entry points open AI providers (no provider yet)", async () => {
   await go("Настройки", "Настройки");
   await cov.click(page.getByRole("link", { name: "Резервные копии →" }));
   await expect(heading()).toHaveText("Резервные копии");
+});
+
+test("Settings: offline mode asks for the PIN; «Выйти и стереть данные» asks first", async () => {
+  // Phase 3M part 2. Turning it on for real is covered in phase3m.spec.ts.
+  await go("Настройки", "Настройки");
+  const section = page.locator("section", { has: page.getByRole("heading", { name: "Офлайн-режим на этом устройстве" }) });
+  await expect(section.getByRole("button", { name: "Включить" })).toBeDisabled();
+  await section.getByLabel("PIN, чтобы включить").fill("000000");
+  await cov.click(section.getByRole("button", { name: "Включить" }));
+  await expect(section.getByText("Неверный PIN")).toBeVisible();
+  await expect(section.getByText("Выключен")).toBeVisible();
+  await cov.click(section.getByRole("button", { name: "Выйти и стереть данные" }));
+  await expect(modal().getByText("Стереть все данные JARVIS на этом устройстве")).toBeVisible();
+  await cov.click(modal().getByRole("button", { name: "Отмена" }));
+  await expect(modal()).toHaveCount(0);
 });
 
 test("layout: touch targets ≥ 44 px and no horizontal scroll on every screen", async () => {
