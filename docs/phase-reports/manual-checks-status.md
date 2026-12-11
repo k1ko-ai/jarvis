@@ -24,7 +24,7 @@ Branch `phase-3m/mobile`. Steps: [phase-3m-owner-steps.md](phase-3m-owner-steps.
 | M1-4 | Icon on the Home Screen, PIN asked on reopen | PASS (owner, 2026-12-11): icon added through Safari, paired by pasting the link from «Добавить устройство» (device «iPhone» connected 2026-12-10 19:23 UTC; the earlier Chrome-tab device is revoked). PIN on reopen is seen again in M2 stage 15 |
 | M1-5 | Over mobile internet, live sync with the laptop | PASS (owner, 2026-12-11): Wi-Fi off, mobile data (3G), JARVIS «В сети», the AI chat answered «привет» (messages from the iPhone stored 11:44:54 and 11:46:55 UTC, checked by Claude in the DB read-only). One drop to «Ноутбук недоступен» on the way: the laptop did not sleep (no power events, on AC, backend answered throughout); the iPhone stopped sending after 11:46:31 UTC — a phone-side drop. Finding F-8 seen on this screen |
 | M1-6 | Without Tailscale it does not open | PASS (owner, 2026-12-11): VPN off in Tailscale → «Ноутбук недоступен — работаю офлайн»; VPN on → «В сети» again |
-| M1-7 | Revoke reaches the iPhone within a second | not yet |
+| M1-7 | Revoke reaches the iPhone within a second | PASS (owner, 2026-12-11 17:50–17:51 local): iPhone revoked from the laptop and paired again |
 
 Note: on iPhone every browser, Chrome included, is WebKit, and an app added to the Home Screen
 keeps its own storage, separate from the browser tab. Offline mode (part 2) works only in the
