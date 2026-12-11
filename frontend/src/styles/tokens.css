@@ -22,8 +22,8 @@
   --speed: 160ms;
   --topbar-h: 60px;
   --bottombar-h: 64px;
-  /* The Home Screen app draws under the iPhone status bar and home indicator (viewport-fit=cover,
-     black-translucent): bars keep their content out of these areas (F-8). */
+  /* Safe areas (viewport-fit=cover): the bars keep their content out of the home-indicator area and,
+     where iOS reports one, the status bar (F-8; the status bar style is "black", see index.html). */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

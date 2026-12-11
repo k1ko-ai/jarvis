@@ -13,6 +13,7 @@ import { setLanguage } from "../i18n";
 import { useFormatDate } from "../lib/format";
 import { WorkspaceForm, type WorkspaceDraft } from "../workspace/WorkspaceForm";
 import { isIosBrowserTab } from "../lib/ios";
+import { measureScreen, type ScreenInfo } from "../lib/screen";
 import { useOffline } from "../offline/OfflineProvider";
 import { AddDeviceDialog } from "./AddDeviceDialog";
 import { OfflineSection } from "./OfflineSection";
@@ -204,6 +205,7 @@ function DevicesSection() {
         <button type="button" className="btn btn--small" disabled={!devices.data} onClick={() => setAdding(true)}>+ {t("settings.addDevice")}</button>
       </div>
       {isIosBrowserTab() && <p className="muted small">{t("settings.installIos")}</p>}
+      <ScreenLine />
       <ul className="device-list">
         {devices.data?.items.map((device) => (
           <li key={device.id} className={device.revoked_at ? "device device--revoked" : "device"}>
@@ -241,6 +243,36 @@ function DevicesSection() {
         />
       )}
     </section>
+  );
+}
+
+/** F-8: what this device reports about its screen, for a photo from the iPhone Home Screen app. */
+function ScreenLine() {
+  const { t } = useTranslation();
+  const [info, setInfo] = useState<ScreenInfo | null>(null);
+  useEffect(() => {
+    const update = () => setInfo(measureScreen());
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
+  if (!info) return null;
+  return (
+    <p className="muted small" data-testid="screen-info">
+      {t("settings.screen", {
+        standalone: t(info.standalone ? "settings.screenYes" : "settings.screenNo"),
+        top: info.top,
+        bottom: info.bottom,
+        ww: info.window.width,
+        wh: info.window.height,
+        sw: info.screen.width,
+        sh: info.screen.height,
+      })}
+    </p>
   );
 }
 

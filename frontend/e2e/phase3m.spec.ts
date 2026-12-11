@@ -207,15 +207,29 @@ test("F-8: the bars stay pinned and keep clear of the iPhone status bar and home
   // safe areas, so the test sets those of an iPhone 17 Pro Max in portrait: 62 px top, 34 px bottom.
   const SAFE_TOP = 62;
   const SAFE_BOTTOM = 34;
-  const insets = await page.addStyleTag({ content: `:root { --safe-top: ${SAFE_TOP}px; --safe-bottom: ${SAFE_BOTTOM}px; }` });
+  // iOS 26 reported env(safe-area-inset-top) = 0 in the Home Screen app with "black-translucent", and the
+  // page went under the clock: with "black" iOS itself starts the page below the status bar.
+  const html = await (await page.request.get("/")).text();
+  expect(html).toMatch(/<meta name="apple-mobile-web-app-status-bar-style" content="black" \/>/);
   await openSettings();
+  // The "Экран" line shows what the device reports, for a photo from the iPhone (tests cannot emulate it).
+  const screenLine = page.getByTestId("screen-info");
+  await expect(screenLine).toContainText("Экран: со значка «Домой» — нет; безопасные зоны: сверху 0, снизу 0;");
+  await expect(screenLine).toContainText(/окно \d+×\d+; экран \d+×\d+/);
+  // Screenshots of the top of the screen for the report: as iOS draws it when it reports no safe areas…
+  const shot = async (name: string) =>
+    page.screenshot({ path: info.outputPath(name), clip: { x: 0, y: 0, width: 440, height: 220 } });
+  await shot("top-safe-area-0.png");
+  const insets = await page.addStyleTag({ content: `:root { --safe-top: ${SAFE_TOP}px; --safe-bottom: ${SAFE_BOTTOM}px; }` });
+  await shot(`top-safe-area-${SAFE_TOP}.png`); // …and with the iPhone 17 Pro Max safe areas
   const height = await page.evaluate(() => window.innerHeight);
   const scrollable = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
   expect(scrollable, "Settings is long enough to scroll").toBeGreaterThan(300);
 
-  for (const y of [0, scrollable / 2, scrollable]) {
+  for (const y of [0, Math.floor(scrollable / 2), scrollable]) {
     await page.evaluate((to) => window.scrollTo(0, to), y);
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(Math.round(y));
+    // WebKit may round the scroll position by a pixel.
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(y - 1);
     // The top bar stays pinned at the top whatever the scroll, its background under the status bar…
     const [bar] = await edges(page, ".topbar");
     expect(bar.top, `top bar at scroll ${y}`).toBe(0);
