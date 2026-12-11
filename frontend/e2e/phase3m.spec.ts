@@ -191,6 +191,61 @@ test("iPhone: Settings explains how to add JARVIS to the Home Screen", async ({}
   else await expect(hint).toHaveCount(0);
 });
 
+/** Where an element is on screen, in CSS px from the top of the viewport. */
+async function edges(target: Page, selector: string): Promise<{ top: number; bottom: number }[]> {
+  return target.locator(selector).evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom) };
+    }),
+  );
+}
+
+test("F-8: the bars stay pinned and keep clear of the iPhone status bar and home indicator", async ({}, info) => {
+  test.skip(info.project.name === "desktop", "the phone layout only");
+  // The Home Screen app draws under the status bar and the home indicator. Playwright reports no
+  // safe areas, so the test sets those of an iPhone 17 Pro Max in portrait: 62 px top, 34 px bottom.
+  const SAFE_TOP = 62;
+  const SAFE_BOTTOM = 34;
+  const insets = await page.addStyleTag({ content: `:root { --safe-top: ${SAFE_TOP}px; --safe-bottom: ${SAFE_BOTTOM}px; }` });
+  await openSettings();
+  const height = await page.evaluate(() => window.innerHeight);
+  const scrollable = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  expect(scrollable, "Settings is long enough to scroll").toBeGreaterThan(300);
+
+  for (const y of [0, scrollable / 2, scrollable]) {
+    await page.evaluate((to) => window.scrollTo(0, to), y);
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(Math.round(y));
+    // The top bar stays pinned at the top whatever the scroll, its background under the status bar…
+    const [bar] = await edges(page, ".topbar");
+    expect(bar.top, `top bar at scroll ${y}`).toBe(0);
+    // …and its content (JARVIS, the space, the buttons) below the status bar.
+    for (const part of await edges(page, ".topbar > *")) expect(part.top).toBeGreaterThanOrEqual(SAFE_TOP);
+  }
+
+  // The bottom bar sits on the bottom edge; its links stay clear of the home indicator
+  // (the lowest 20 px) without an extra gap under them (no more than the 34 px safe area).
+  const [nav] = await edges(page, "nav.sidenav");
+  expect(nav.bottom).toBe(height);
+  const links = await edges(page, "nav.sidenav .nav-link");
+  expect(links).toHaveLength(7);
+  for (const link of links) {
+    expect(height - link.bottom, "gap under the bottom bar's links").toBeGreaterThanOrEqual(20);
+    expect(height - link.bottom, "gap under the bottom bar's links").toBeLessThanOrEqual(SAFE_BOTTOM);
+  }
+  await expectNoHorizontalScroll(page);
+
+  // The chat fits the screen: the page itself does not scroll under it.
+  await page.getByRole("navigation").getByRole("link", { name: "AI-чат" }).click();
+  await expect(heading()).toHaveText("AI-чат");
+  const chatScroll = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  expect(chatScroll, "the chat page scrolls by itself").toBeLessThanOrEqual(4);
+
+  await insets.evaluate((el) => el.remove());
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await openSettings(); // where the next test expects the laptop to be
+});
+
 /** The phone's offline copy as stored: how many records, and whether any text is readable. */
 async function offlineStore(target: Page): Promise<{ records: number; readable: boolean }> {
   return target.evaluate(
