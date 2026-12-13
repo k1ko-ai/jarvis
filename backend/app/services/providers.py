@@ -109,8 +109,14 @@ def new_provider(
 
 
 async def test_connection(session: AsyncSession, registry: LLMRegistry, provider: Provider) -> dict[str, Any]:
-    """List models as the connection test: proves the key and network without spending tokens."""
+    """List models as the connection test: proves the key and network without spending tokens.
+
+    Commits the caller's transaction before the network call (F-10): every transaction holds
+    SQLite's write lock (BEGIN IMMEDIATE), and a slow provider, e.g. right after waking from
+    sleep with no Wi-Fi yet, must not block other writers past busy_timeout. The results are
+    saved in a new short transaction when the caller commits."""
     started = time.perf_counter()
+    await session.commit()
     try:
         adapter = registry.get(provider)
         models = await adapter.list_models()
