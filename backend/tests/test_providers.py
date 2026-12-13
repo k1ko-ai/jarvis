@@ -308,6 +308,50 @@ async def test_check_all_reports_failures_that_pass_on_their_own(
         assert await check_all(session, runtime.llm) is True
 
 
+async def test_a_slow_provider_check_does_not_block_other_writes(
+    app_client: TestClient, me: Device, factory: FakeFactory
+) -> None:
+    """F-10: woken from sleep with no Wi-Fi yet, the check waited on the network while holding
+    the write lock, and the daily backup's audit write failed with "database is locked"."""
+    import asyncio
+
+    from app.services import audit
+    from app.services.providers import check_all
+
+    add(app_client, me)
+    runtime = app_client.app.state.runtime  # type: ignore[attr-defined]
+    async with runtime.sessionmaker() as session:
+        await check_all(session, runtime.llm)  # builds the fake adapter
+    fake = factory.instances["openai"]
+    waiting, network_up = asyncio.Event(), asyncio.Event()
+    real_list_models = fake.list_models
+
+    async def slow_list_models() -> Any:
+        waiting.set()
+        await network_up.wait()
+        return await real_list_models()
+
+    fake.list_models = slow_list_models  # type: ignore[method-assign]
+
+    async def check() -> bool:
+        async with runtime.sessionmaker() as session:
+            return await check_all(session, runtime.llm)
+
+    checking = asyncio.create_task(check())
+    try:
+        await asyncio.wait_for(waiting.wait(), 5)
+        async with runtime.sessionmaker() as other:  # e.g. the daily backup's audit entry
+            await audit.append(other, "backup.create", actor="jarvis", target="test.jbak", data={})
+            await asyncio.wait_for(other.commit(), 2)  # busy_timeout is 5 s: must not wait for the check
+    finally:
+        network_up.set()
+    assert await checking is False
+    status = {
+        p["id"]: p for p in app_client.get("/api/v1/providers/status", headers=me.headers).json()["providers"]
+    }
+    assert status["openai"]["status"] == "ok"
+
+
 async def test_background_check_retries_soon_after_a_network_failure(
     app_client: TestClient, me: Device, factory: FakeFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
