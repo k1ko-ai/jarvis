@@ -5,9 +5,14 @@ const python =
   (globalThis as { process?: { env: Record<string, string | undefined>; platform: string } }).process?.env.JARVIS_PYTHON ??
   ((globalThis as { process?: { platform: string } }).process?.platform === "win32" ? "../backend/.venv/Scripts/python.exe" : "python");
 
+// Phase 3V: Chromium's fake microphone (a steady tone), allowed without a prompt; audio may play unattended.
+const launchOptions = {
+  args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
+};
+
 const servers = [
-  { name: "desktop", port: 8765, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
-  { name: "phone", port: 8766, use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+  { name: "desktop", port: 8765, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, launchOptions } },
+  { name: "phone", port: 8766, use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, launchOptions } },
   // Phase 3M: the owner's phone (iPhone 17 Pro Max) in WebKit, the engine of Safari on iOS.
   { name: "iphone", port: 8767, use: { ...devices["iPhone 17 Pro Max"] }, testMatch: /phase3m\.spec\.ts/ },
 ];

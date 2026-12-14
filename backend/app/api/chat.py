@@ -82,6 +82,8 @@ class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=32_000)
     attachments: list[str] = Field(default_factory=list, max_length=10)
     mode: Literal["auto", "answer_only"] = "auto"
+    # Phase 3V: "voice" when the text came from the microphone (tasks get origin = voice)
+    modality: Literal["text", "voice"] = "text"
 
 
 class FeedbackIn(BaseModel):
@@ -124,6 +126,7 @@ def message_out(m: Message, feedback: str | None = None) -> dict[str, Any]:
         "status": m.status,
         "error_code": m.error_code,
         "language": m.language,
+        "modality": m.modality,
         "attachments": json.loads(m.attachments_json) if m.attachments_json else [],
         "used": json.loads(m.used_json) if m.used_json and m.role == "assistant" else None,
         "flags": json.loads(m.used_json) if m.used_json and m.role == "user" else {},
@@ -446,6 +449,7 @@ async def post_message(
         content=content,
         status="done",
         language=lang,
+        modality=body.modality,
         attachments_json=json.dumps(
             [{"upload_id": u.id, "name": u.name, "mime": u.mime, "size": u.size} for u in uploads]
         )

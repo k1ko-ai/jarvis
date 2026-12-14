@@ -53,9 +53,10 @@ export function newClientMsgId(): string {
 
 export function sendMessage(
   workspaceId: string | undefined, conversationId: string, content: string, attachments: string[], clientMsgId: string,
+  modality: "text" | "voice" = "text",
 ) {
   return api<SendResult>(`/conversations/${conversationId}/messages`, {
-    method: "POST", workspaceId, body: { client_msg_id: clientMsgId, content, attachments },
+    method: "POST", workspaceId, body: { client_msg_id: clientMsgId, content, attachments, modality },
   });
 }
 

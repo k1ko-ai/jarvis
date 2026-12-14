@@ -18,6 +18,8 @@ from app.memory.service import MemoryService
 from app.platform.secrets import SecretStore
 from app.security.auth import Clock, LaunchCodes, PairingCodes, PinThrottle, SessionStore
 from app.services.llm_registry import LLMRegistry, ProviderFactory
+from app.voice.azure import build_speech
+from app.voice.base import SpeechFactory
 from app.ws.hub import Hub
 
 PAIRING_CODE_TTL_S = 300  # "Add device": 5 minutes, single use (SECURITY_ARCHITECTURE §2a)
@@ -31,6 +33,7 @@ class Runtime:
     secrets: SecretStore
     clock: Clock = time.monotonic
     provider_factory: ProviderFactory = build_provider
+    speech_factory: SpeechFactory = build_speech  # Phase 3V: tests pass a fake
     launch_codes: LaunchCodes = field(init=False)
     pairing_codes: PairingCodes = field(init=False)
     sessions: SessionStore = field(init=False)

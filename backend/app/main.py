@@ -36,6 +36,7 @@ from app.api import (
     secrets,
     system,
     tasks,
+    voice,
     workspaces,
     ws,
 )
@@ -61,6 +62,8 @@ from app.services import providers as providers_service
 from app.services import settings as settings_service
 from app.services import system as system_service
 from app.services.llm_registry import ProviderFactory
+from app.voice.azure import build_speech
+from app.voice.base import SpeechFactory
 
 API_PREFIX = "/api/v1"
 
@@ -161,6 +164,7 @@ def create_app(
     secret_store: SecretStore | None = None,
     clock: Clock | None = None,
     provider_factory: ProviderFactory | None = None,
+    speech_factory: SpeechFactory | None = None,
     print_launch_link: bool | None = None,
     embedder: Embedder | Literal["default"] | None = "default",
 ) -> FastAPI:
@@ -187,6 +191,7 @@ def create_app(
             secrets=secrets,
             clock=clock or time.monotonic,
             provider_factory=provider_factory or build_provider,
+            speech_factory=speech_factory or build_speech,
         )
         async with runtime.sessionmaker() as session:
             await settings_service.seed(session)
@@ -283,6 +288,7 @@ def create_app(
         memory,
         backups,
         offline,
+        voice,
         ws,
     ):
         api.include_router(module.router)

@@ -15,6 +15,10 @@ import { ConfirmDialog, Modal } from "../components/Modal";
 import { useErrorText, useToast } from "../components/Toasts";
 import { useFormatDate } from "../lib/format";
 import { useWorkspace } from "../workspace/WorkspaceProvider";
+import { LOW_CONFIDENCE, useVoiceSettings, type Transcript } from "../api/voice";
+import { MicButton } from "../voice/MicButton";
+import { SpeakButton } from "../voice/SpeakButton";
+import { useLaptopUnreachable, useVoiceBlock } from "../voice/useVoice";
 
 export default function ChatPage() {
   const { t } = useTranslation();
@@ -216,6 +220,7 @@ function Thread({ conversationId, title, onBack, onDeleted }: ThreadProps) {
 function MessageItem({ message, live, isLast, onRetry }: { message: ChatMessage; live?: LiveRun; isLast: boolean; onRetry(): void }) {
   const { t, i18n } = useTranslation();
   const formatDate = useFormatDate();
+  const voiceBlock = useVoiceBlock();
   if (message.role === "user") {
     return (
       <li className="msg msg--user">
@@ -225,7 +230,7 @@ function MessageItem({ message, live, isLast, onRetry }: { message: ChatMessage;
             <ul className="msg__files">{message.attachments.map((a) => <li key={a.upload_id}>📎︎ {a.name}</li>)}</ul>
           )}
         </div>
-        <span className="msg__meta mono">{formatDate(message.created_at)}</span>
+        <span className="msg__meta mono">{message.modality === "voice" && <span title={t("voice.fromVoice")}>🎙︎ </span>}{formatDate(message.created_at)}</span>
       </li>
     );
   }
@@ -250,6 +255,9 @@ function MessageItem({ message, live, isLast, onRetry }: { message: ChatMessage;
         )}
         {(message.status === "error" || message.status === "cancelled") && isLast && (
           <button type="button" className="btn btn--small" onClick={onRetry}>↻ {t("chat.retry")}</button>
+        )}
+        {message.status === "done" && message.content && (
+          <div className="msg__speak"><SpeakButton messageId={message.id} block={voiceBlock} /></div>
         )}
       </div>
       {!streaming && message.used?.memory_candidates && <MemoryCandidatesCard candidates={message.used.memory_candidates} />}
@@ -342,6 +350,12 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
   const [files, setFiles] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
+  // Phase 3V: the draft holds recognised speech; a low-confidence result stays highlighted until edited
+  const [fromVoice, setFromVoice] = useState(false);
+  const [unsure, setUnsure] = useState(false);
+  const voiceBlock = useVoiceBlock();
+  const unreachable = useLaptopUnreachable(); // F-15: sending needs the laptop too
+  const voiceSettings = useVoiceSettings();
   const fileInput = useRef<HTMLInputElement>(null);
   // Kept across retries of the same draft so a re-send is de-duplicated by the server.
   const clientMsgId = useRef(newClientMsgId());
@@ -352,10 +366,14 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
     if (!content || sending || runningRunId) return;
     setSending(true);
     try {
-      const result = await sendMessage(current?.id, conversationId, content, files.map((f) => f.upload_id), clientMsgId.current);
+      const result = await sendMessage(
+        current?.id, conversationId, content, files.map((f) => f.upload_id), clientMsgId.current, fromVoice ? "voice" : "text",
+      );
       if (result.warnings.includes("cg1_masked")) toast.show(t("chat.masked"));
       setText("");
       setFiles([]);
+      setFromVoice(false);
+      setUnsure(false);
       clientMsgId.current = newClientMsgId();
       await onSent();
     } catch (error) {
@@ -367,6 +385,15 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) void submit();
     if (event.key === "Enter" && !event.shiftKey) event.preventDefault();
+  };
+  const addSpeech = (result: Transcript) => {
+    if (!result.text) {
+      toast.show(t("voice.nothingHeard"));
+      return;
+    }
+    setText(result.text); // F-11: a new phrase replaces the field, so old text is never mixed in
+    setFromVoice(true);
+    setUnsure(result.confidence < LOW_CONFIDENCE);
   };
   const attach = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -407,23 +434,31 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
           data-testid="file-input"
         />
         <button type="button" className="icon-btn" aria-label={t("chat.attach")} title={t("chat.attach")} disabled={uploading} onClick={() => fileInput.current?.click()}>📎︎</button>
+        <MicButton block={voiceBlock} maxSeconds={voiceSettings.data?.max_seconds ?? 60} onText={addSpeech} />
         <textarea
-          className="composer__input"
+          className={`composer__input${unsure ? " composer__input--unsure" : ""}`}
           aria-label={t("chat.placeholder")}
+          aria-describedby={unsure ? "voice-unsure" : undefined}
           placeholder={t("chat.placeholder")}
           title={t("chat.shortcuts")}
           rows={1}
           maxLength={32000}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setUnsure(false);
+            if (!e.target.value.trim()) setFromVoice(false);
+          }}
           onKeyDown={onKeyDown}
+          data-testid="composer-input"
         />
         {runningRunId ? (
           <button type="button" className="btn btn--danger" onClick={() => void cancelRun(runningRunId).catch(onError)}>■ {t("chat.stop")}</button>
         ) : (
-          <button type="submit" className="btn btn--primary" disabled={!text.trim() || sending || uploading}>{t("chat.send")}</button>
+          <button type="submit" className="btn btn--primary" disabled={!text.trim() || sending || uploading || unreachable} title={unreachable ? t("offline.needsLaptop") : undefined}>{t("chat.send")}</button>
         )}
       </div>
+      {unsure && <p id="voice-unsure" className="composer__hint small warn" role="status">{t("voice.unsure")}</p>}
     </form>
   );
 }

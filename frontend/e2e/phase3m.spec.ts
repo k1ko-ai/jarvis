@@ -328,6 +328,9 @@ test("offline mode: the phone works without the laptop and catches up exactly on
   await phone.getByRole("tab", { name: "Чат" }).click();
   await phone.getByRole("button", { name: "Офлайн-проверка: первый вопрос" }).click();
   await expect(phone.locator(".offline-msg").first()).toHaveText("Офлайн-проверка: первый вопрос");
+  // Phase 3V: no voice offline, and the button says why.
+  await expect(phone.getByTestId("mic-button-offline")).toBeDisabled();
+  await expect(phone.getByTestId("mic-button-offline")).toHaveAttribute("title", "Говорить · нужна связь с ноутбуком");
   await phone.getByLabel("Сообщение", { exact: true }).fill("Офлайн-проверка: из очереди");
   await phone.getByRole("button", { name: "В очередь" }).click();
   await expect(phone.locator(".offline-msg--queued")).toContainText("в очереди");
