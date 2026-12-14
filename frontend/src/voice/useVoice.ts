@@ -17,7 +17,8 @@ export function useLaptopUnreachable(): boolean {
   return health.isError || connection === "offline";
 }
 
-export function useVoiceBlock(): VoiceBlock | null {
+/** «listen»: any recogniser with a key will do (3V-2); «speak» needs Azure, the only voice. */
+export function useVoiceBlock(kind: "listen" | "speak" = "speak"): VoiceBlock | null {
   const settings = useVoiceSettings();
   const { current } = useWorkspace();
   const stopped = useKillSwitchActive();
@@ -26,6 +27,7 @@ export function useVoiceBlock(): VoiceBlock | null {
   if (stopped) return "stopped";
   if (current?.contains_client_pii) return "client_data";
   if (settings.isLoading) return "loading";
-  if (!settings.data?.key_set) return "not_configured";
+  const ready = kind === "listen" ? Object.values(settings.data?.engines_ready ?? {}).some(Boolean) : settings.data?.key_set;
+  if (!ready) return "not_configured";
   return null;
 }

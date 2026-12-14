@@ -15,7 +15,8 @@ import { ConfirmDialog, Modal } from "../components/Modal";
 import { useErrorText, useToast } from "../components/Toasts";
 import { useFormatDate } from "../lib/format";
 import { useWorkspace } from "../workspace/WorkspaceProvider";
-import { LOW_CONFIDENCE, useVoiceSettings, type Transcript } from "../api/voice";
+import { addToDictionary, LOW_CONFIDENCE, useVoiceSettings, type DictionaryPair, type Transcript, type VoiceLanguage } from "../api/voice";
+import { fixedWords } from "../voice/learn";
 import { MicButton } from "../voice/MicButton";
 import { SpeakButton } from "../voice/SpeakButton";
 import { useLaptopUnreachable, useVoiceBlock } from "../voice/useVoice";
@@ -345,6 +346,7 @@ interface ComposerProps { conversationId: string; runningRunId: string | null; o
 function Composer({ conversationId, runningRunId, onSent, onError }: ComposerProps) {
   const { t } = useTranslation();
   const { current } = useWorkspace();
+  const queryClient = useQueryClient();
   const toast = useToast();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
@@ -353,7 +355,12 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
   // Phase 3V: the draft holds recognised speech; a low-confidence result stays highlighted until edited
   const [fromVoice, setFromVoice] = useState(false);
   const [unsure, setUnsure] = useState(false);
-  const voiceBlock = useVoiceBlock();
+  // 3V-2: what the field got from voice (after Claude's correction) and what the recogniser heard
+  const [heard, setHeard] = useState<{ text: string; original: string; corrected: boolean; language: VoiceLanguage } | null>(null);
+  const [showOriginal, setShowOriginal] = useState(false);
+  // 3V-2: words the owner fixed before sending, offered for the dictionary one at a time
+  const [learn, setLearn] = useState<{ language: VoiceLanguage; pairs: DictionaryPair[] } | null>(null);
+  const voiceBlock = useVoiceBlock("listen");
   const unreachable = useLaptopUnreachable(); // F-15: sending needs the laptop too
   const voiceSettings = useVoiceSettings();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -370,10 +377,16 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
         current?.id, conversationId, content, files.map((f) => f.upload_id), clientMsgId.current, fromVoice ? "voice" : "text",
       );
       if (result.warnings.includes("cg1_masked")) toast.show(t("chat.masked"));
+      if (heard) {
+        const pairs = fixedWords(heard.text, content);
+        setLearn(pairs.length ? { language: heard.language, pairs } : null);
+      }
       setText("");
       setFiles([]);
       setFromVoice(false);
       setUnsure(false);
+      setHeard(null);
+      setShowOriginal(false);
       clientMsgId.current = newClientMsgId();
       await onSent();
     } catch (error) {
@@ -386,7 +399,7 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) void submit();
     if (event.key === "Enter" && !event.shiftKey) event.preventDefault();
   };
-  const addSpeech = (result: Transcript) => {
+  const addSpeech = (result: Transcript, language: VoiceLanguage) => {
     if (!result.text) {
       toast.show(t("voice.nothingHeard"));
       return;
@@ -394,6 +407,22 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
     setText(result.text); // F-11: a new phrase replaces the field, so old text is never mixed in
     setFromVoice(true);
     setUnsure(result.confidence < LOW_CONFIDENCE);
+    setHeard({ text: result.text, original: result.original, corrected: result.corrected, language: result.language ?? language });
+    setShowOriginal(false);
+    setLearn(null);
+  };
+  const answerLearn = async (yes: boolean) => {
+    if (!learn) return;
+    const [pair, ...rest] = learn.pairs;
+    setLearn(rest.length ? { ...learn, pairs: rest } : null);
+    if (!yes) return;
+    try {
+      await addToDictionary(learn.language, pair.wrong, pair.right);
+      await queryClient.invalidateQueries({ queryKey: ["voice-settings"] });
+      toast.show(t("voice.learn.added"), "ok");
+    } catch (error) {
+      toast.error(error);
+    }
   };
   const attach = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -447,7 +476,10 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
           onChange={(e) => {
             setText(e.target.value);
             setUnsure(false);
-            if (!e.target.value.trim()) setFromVoice(false);
+            if (!e.target.value.trim()) {
+              setFromVoice(false);
+              setHeard(null);
+            }
           }}
           onKeyDown={onKeyDown}
           data-testid="composer-input"
@@ -459,6 +491,28 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
         )}
       </div>
       {unsure && <p id="voice-unsure" className="composer__hint small warn" role="status">{t("voice.unsure")}</p>}
+      {heard?.corrected && (
+        <div className="composer__hint small" data-testid="voice-original">
+          <button type="button" className="btn btn--ghost btn--small" onClick={() => setShowOriginal((v) => !v)} aria-expanded={showOriginal}>
+            {t("voice.original.toggle")}
+          </button>
+          {showOriginal && (
+            <>
+              {" "}<span className="muted">«{heard.original}»</span>{" "}
+              <button type="button" className="btn btn--ghost btn--small" onClick={() => { setText(heard.original); setHeard({ ...heard, text: heard.original, corrected: false }); }}>
+                {t("voice.original.use")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {learn && (
+        <div className="composer__hint small" role="status" data-testid="voice-learn">
+          {t("voice.learn.ask", { lang: learn.language.toUpperCase(), wrong: learn.pairs[0].wrong, right: learn.pairs[0].right })}{" "}
+          <button type="button" className="btn btn--small" onClick={() => void answerLearn(true)}>{t("voice.learn.yes")}</button>{" "}
+          <button type="button" className="btn btn--ghost btn--small" onClick={() => void answerLearn(false)}>{t("voice.learn.no")}</button>
+        </div>
+      )}
     </form>
   );
 }

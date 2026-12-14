@@ -1,11 +1,16 @@
-/** Settings → Голос (Phase 3V): Azure key (write-only), region, voices, hint words (F-11), monthly limit, connection test. */
+/**
+ * Settings → Голос (Phase 3V): Azure key (write-only), region, voices, hint words (F-11), monthly limit,
+ * connection test. Phase 3V-2 (D-30): the ElevenLabs key, the main recogniser per language, Claude's
+ * correction, the dictionary, a test per engine and the one-off comparison.
+ */
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  deleteVoiceKey, previewVoice, saveVoiceKey, saveVoiceSettings, testVoice, useVoiceSettings,
-  type VoiceLanguage, type VoiceSettings, type VoiceTestResult,
+  deleteVoiceKey, ENGINES, previewVoice, withFirst, saveVoiceKey, saveVoiceSettings, testVoice, useVoiceSettings,
+  type KeyEngine, type VoiceEngine, type VoiceLanguage, type VoiceSettings, type VoiceTestResult,
 } from "../api/voice";
+import { VoiceCompare } from "./VoiceCompare";
 import { ApiError } from "../api/client";
 import { useErrorText, useToast } from "../components/Toasts";
 import { player } from "../voice/player";
@@ -17,11 +22,42 @@ const VOICE_CHOICES: Record<VoiceLanguage, string[]> = {
   en: ["en-US-GuyNeural", "en-US-JennyNeural", "en-US-AriaNeural"],
 };
 
-type Form = Pick<VoiceSettings, "region" | "voices" | "monthly_limit_usd" | "price_stt_per_hour_usd" | "price_tts_per_million_chars_usd" | "phrases">;
+type Form = Pick<
+  VoiceSettings,
+  | "region" | "voices" | "monthly_limit_usd" | "price_stt_per_hour_usd" | "price_tts_per_million_chars_usd" | "phrases"
+  | "engines" | "correct" | "price_openai_per_hour_usd" | "price_elevenlabs_per_hour_usd"
+>;
 
 function pickForm(data: VoiceSettings): Form {
-  const { region, voices, monthly_limit_usd, price_stt_per_hour_usd, price_tts_per_million_chars_usd, phrases } = data;
-  return { region, voices, monthly_limit_usd, price_stt_per_hour_usd, price_tts_per_million_chars_usd, phrases };
+  const {
+    region, voices, monthly_limit_usd, price_stt_per_hour_usd, price_tts_per_million_chars_usd, phrases,
+    engines, correct, price_openai_per_hour_usd, price_elevenlabs_per_hour_usd,
+  } = data;
+  return {
+    region, voices, monthly_limit_usd, price_stt_per_hour_usd, price_tts_per_million_chars_usd, phrases,
+    engines, correct, price_openai_per_hour_usd, price_elevenlabs_per_hour_usd,
+  };
+}
+
+function KeyForm({ engine, isSet, busy, onSave, onDelete }: {
+  engine: KeyEngine; isSet: boolean; busy: boolean; onSave(value: string): Promise<void>; onDelete(): void;
+}) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void onSave(value.trim()).then(() => setValue(""));
+  };
+  return (
+    <form className="row" onSubmit={submit}>
+      <label className="field">
+        <span>{t(`voice.keyOf.${engine}`)} · {isSet ? t("voice.keySet") : t("voice.keyMissing")}</span>
+        <input type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} placeholder={t(`voice.keyPlaceholderOf.${engine}`)} data-testid={engine === "azure" ? "voice-key" : `voice-key-${engine}`} />
+      </label>
+      <button type="submit" className="btn" disabled={busy || value.trim().length < 8}>{t("app.save")}</button>
+      {isSet && <button type="button" className="btn btn--ghost" disabled={busy} onClick={onDelete}>{t("app.delete")}</button>}
+    </form>
+  );
 }
 
 export function VoiceSection() {
@@ -32,7 +68,6 @@ export function VoiceSection() {
   const settings = useVoiceSettings();
   // The form shows the saved settings until the owner edits a field.
   const [draft, setForm] = useState<Form | null>(null);
-  const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<VoiceTestResult | null>(null);
@@ -54,19 +89,35 @@ export function VoiceSection() {
     }
   };
 
-  const saveKey = (event: FormEvent) => {
-    event.preventDefault();
-    void run(async () => {
-      await saveVoiceKey(key.trim());
-      setKey("");
+  const saveKey = (engine: KeyEngine) => (value: string) =>
+    run(async () => {
+      await saveVoiceKey(value, engine);
       setTest(null);
     }, t("voice.keySaved"));
-  };
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (form) void run(() => saveVoiceSettings(form), t("app.saved"));
   };
-  const check = () => void run(async () => setTest(await testVoice()));
+  const check = (engine: VoiceEngine) => void run(async () => setTest(await testVoice(engine)));
+  /** F-18: «ElevenLabs не принял ключ», «на счёте OpenAI нет денег» — never another service's name. */
+  const testReason = (engine: VoiceEngine, failure: { code: string; message: string }) => {
+    const code = engine === "azure" && failure.code === "voice_auth" ? "voice_auth_azure" : failure.code;
+    return t(`voice.testError.${code}`, {
+      service: t(`voice.engine.${engine}`),
+      defaultValue: errorText(new ApiError(0, failure.code, failure.message)),
+    });
+  };
+  /** «Убрать» undoes «Да»: the pair goes, and so does the hint word it added, unless another pair uses it. */
+  const dropPair = (lang: VoiceLanguage, index: number) => {
+    const gone = data!.dictionary[lang][index];
+    const rest = data!.dictionary[lang].filter((_, i) => i !== index);
+    const keep = (word: string) => word !== gone.right || rest.some((pair) => pair.right === gone.right);
+    if (draft) setForm({ ...draft, phrases: { ...draft.phrases, [lang]: draft.phrases[lang].filter(keep) } });
+    void run(() => saveVoiceSettings({
+      dictionary: { ...data!.dictionary, [lang]: rest },
+      phrases: { ...data!.phrases, [lang]: data!.phrases[lang].filter(keep) },
+    }));
+  };
   const listen = (lang: VoiceLanguage) =>
     void run(async () => player.play(`preview-${lang}`, await previewVoice(lang, form!.voices[lang])));
 
@@ -78,16 +129,11 @@ export function VoiceSection() {
       <h2 id="voice-title">{t("voice.title")}</h2>
       <p className="small muted">{t("voice.intro")}</p>
 
-      <form className="row" onSubmit={saveKey}>
-        <label className="field">
-          <span>{t("voice.key")} · {data.key_set ? t("voice.keySet") : t("voice.keyMissing")}</span>
-          <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("voice.keyPlaceholder")} data-testid="voice-key" />
-        </label>
-        <button type="submit" className="btn" disabled={busy || key.trim().length < 8}>{t("app.save")}</button>
-        {data.key_set && (
-          <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => void run(deleteVoiceKey)}>{t("app.delete")}</button>
-        )}
-      </form>
+      <KeyForm engine="azure" isSet={data.engines_ready.azure} busy={busy} onSave={saveKey("azure")} onDelete={() => void run(() => deleteVoiceKey("azure"))} />
+      <KeyForm engine="elevenlabs" isSet={data.engines_ready.elevenlabs} busy={busy} onSave={saveKey("elevenlabs")} onDelete={() => void run(() => deleteVoiceKey("elevenlabs"))} />
+      <p className="small muted" data-testid="voice-openai-key">
+        {t("voice.openaiKey", { state: data.engines_ready.openai ? t("voice.keySet") : t("voice.keyMissing") })}
+      </p>
 
       <form className="stack" onSubmit={save}>
         <label className="field">
@@ -113,6 +159,26 @@ export function VoiceSection() {
             <textarea rows={3} value={form.phrases[lang].join("\n")} onChange={(e) => setForm({ ...form, phrases: { ...form.phrases, [lang]: e.target.value.split("\n") } })} data-testid={`voice-phrases-${lang}`} />
           </label>
         ))}
+        <fieldset className="stack" data-testid="voice-engines">
+          <legend className="small">{t("voice.engines")}</legend>
+          {LANGS.map((lang) => (
+            <label className="field" key={`engine-${lang}`}>
+              <span>{t("voice.engineFor", { lang: t(`voice.lang.${lang}`) })}</span>
+              <select value={form.engines[lang][0]} onChange={(e) => setForm({ ...form, engines: { ...form.engines, [lang]: withFirst(e.target.value as VoiceEngine) } })} data-testid={`voice-engine-${lang}`}>
+                {ENGINES.map((engine) => (
+                  <option key={engine} value={engine}>
+                    {t(`voice.engine.${engine}`)}{data.engines_ready[engine] ? "" : ` · ${t("voice.keyMissing")}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <p className="small muted">{t("voice.enginesHint")}</p>
+        </fieldset>
+        <label className="row">
+          <input type="checkbox" checked={form.correct} onChange={(e) => setForm({ ...form, correct: e.target.checked })} data-testid="voice-correct" />
+          <span>{t("voice.correct")}</span>
+        </label>
         <label className="field">
           <span>{t("voice.limit")}</span>
           <input type="number" min={0} max={1000} step={0.5} value={form.monthly_limit_usd} onChange={(e) => setForm({ ...form, monthly_limit_usd: Number(e.target.value) })} />
@@ -127,29 +193,71 @@ export function VoiceSection() {
             <span>{t("voice.priceTts")}</span>
             <input type="number" min={0} max={1000} step={0.5} value={form.price_tts_per_million_chars_usd} onChange={(e) => setForm({ ...form, price_tts_per_million_chars_usd: Number(e.target.value) })} />
           </label>
+          <label className="field">
+            <span>{t("voice.priceOpenai")}</span>
+            <input type="number" min={0} max={1000} step={0.01} value={form.price_openai_per_hour_usd} onChange={(e) => setForm({ ...form, price_openai_per_hour_usd: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            <span>{t("voice.priceElevenlabs")}</span>
+            <input type="number" min={0} max={1000} step={0.01} value={form.price_elevenlabs_per_hour_usd} onChange={(e) => setForm({ ...form, price_elevenlabs_per_hour_usd: Number(e.target.value) })} />
+          </label>
         </details>
         <div className="row">
           <button type="submit" className="btn btn--primary" disabled={busy}>{t("app.save")}</button>
-          <button type="button" className="btn" disabled={busy || !data.key_set} onClick={check} data-testid="voice-test">{t("voice.test")}</button>
         </div>
       </form>
 
+      <div className="row" data-testid="voice-tests">
+        {ENGINES.map((engine) => (
+          <button key={engine} type="button" className="btn" disabled={busy || !data.engines_ready[engine]} onClick={() => check(engine)} data-testid={engine === "azure" ? "voice-test" : `voice-test-${engine}`}>
+            {t("voice.testOf", { engine: t(`voice.engine.${engine}`) })}
+          </button>
+        ))}
+      </div>
+
       {test && (
         <p className={test.ok ? "ok" : "warn"} role="status" data-testid="voice-test-result">
+          {t(`voice.engine.${test.engine ?? "azure"}`)}:{" "}
           {test.ok
-            ? t("voice.testOk", { voices: test.voices ?? 0, ms: test.latency_ms })
-            : t("voice.testFailed", { step: t(`voice.step.${test.step ?? "voices"}`), reason: test.error ? errorText(new ApiError(0, test.error.code, test.error.message)) : "" })}
+            ? test.voices != null
+              ? t("voice.testOk", { voices: test.voices, ms: test.latency_ms })
+              : t("voice.testOkStt", { ms: test.latency_ms })
+            : t("voice.testFailed", { step: t(`voice.step.${test.step ?? "voices"}`), reason: test.error ? testReason(test.engine ?? "azure", test.error) : "" })}
         </p>
       )}
       {error && <p className="warn" role="alert">{error}</p>}
 
+      <section className="stack" data-testid="voice-dictionary">
+        <h3 className="small">{t("voice.dictionary.title")}</h3>
+        {LANGS.every((lang) => data.dictionary[lang].length === 0) && <p className="small muted">{t("voice.dictionary.empty")}</p>}
+        {LANGS.filter((lang) => data.dictionary[lang].length > 0).map((lang) => (
+          <ul key={`dict-${lang}`} className="composer__files">
+            {data.dictionary[lang].map((pair, index) => (
+              <li key={`${pair.wrong}-${index}`} className="chip">
+                <span className="mono">{lang.toUpperCase()}</span> {pair.wrong} → {pair.right}
+                <button type="button" className="icon-btn" disabled={busy} aria-label={t("voice.dictionary.remove", { wrong: pair.wrong })} onClick={() => dropPair(lang, index)}>×</button>
+              </li>
+            ))}
+          </ul>
+        ))}
+      </section>
+
+      <VoiceCompare settings={data} onChanged={refresh} />
+
       <p className="small muted" data-testid="voice-usage">
         {t("voice.usage", {
           month: usage.month,
-          minutes: Math.round(usage.stt_seconds / 6) / 10,
+          minutes: Math.round(ENGINES.reduce((sum, e) => sum + usage.engine_seconds[e], 0) / 6) / 10,
           chars: usage.tts_chars,
           cost: usage.cost_usd.toFixed(2),
           limit: usage.limit_usd.toFixed(2),
+        })}
+        <br />
+        {t("voice.usageEngines", {
+          azure: Math.round(usage.engine_seconds.azure / 6) / 10,
+          openai: Math.round(usage.engine_seconds.openai / 6) / 10,
+          elevenlabs: Math.round(usage.engine_seconds.elevenlabs / 6) / 10,
+          correction: usage.correction_usd.toFixed(2),
         })}
       </p>
     </section>

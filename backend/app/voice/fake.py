@@ -50,3 +50,19 @@ class FakeSpeechFactory:
     def __call__(self, api_key: str, region: str, http: httpx2.AsyncClient | None = None) -> FakeSpeech:
         self.built.append((api_key, region))
         return self.speech
+
+
+class FakeSttFactory:
+    """Phase 3V-2: one FakeSpeech per recognition engine (openai, elevenlabs); remembers which
+    engines were built with which keys."""
+
+    def __init__(self) -> None:
+        self.engines: dict[str, FakeSpeech] = {
+            "openai": FakeSpeech(transcript=Transcript("Привет, JARVIS (openai)", "ru", 1.0, 1.5)),
+            "elevenlabs": FakeSpeech(transcript=Transcript("Привет, JARVIS (elevenlabs)", "ru", 0.95, 1.5)),
+        }
+        self.built: list[tuple[str, str]] = []
+
+    def __call__(self, engine: str, api_key: str, http: httpx2.AsyncClient | None = None) -> FakeSpeech:
+        self.built.append((engine, api_key))
+        return self.engines[engine]

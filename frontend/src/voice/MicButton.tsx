@@ -32,7 +32,7 @@ function savedLanguage(): VoiceLanguage {
 interface Props {
   block: VoiceBlock | null;
   maxSeconds: number;
-  onText(result: Transcript): void;
+  onText(result: Transcript, language: VoiceLanguage): void;
   /** Overrides the microphone, for tests. */
   recorderFactory?: () => Recorder;
 }
@@ -92,7 +92,7 @@ export function MicButton({ block, maxSeconds, onText, recorderFactory }: Props)
     }
     setState("transcribing");
     try {
-      onText(await transcribe(current?.id, wav, language));
+      onText(await transcribe(current?.id, wav, language), language);
     } catch (e) {
       setError(errorText(e));
     } finally {
