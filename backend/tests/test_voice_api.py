@@ -21,8 +21,17 @@ from app.llm.types import ToolCall
 from app.main import create_app
 from app.platform.secrets import MemorySecretStore
 from app.voice.base import Transcript, VoiceError
-from app.voice.fake import FAKE_MP3, FakeSpeechFactory
-from tests.chat_helpers import ScriptedFactory, new_conversation, send, setup_chat, wait_reply
+from app.voice.fake import FAKE_MP3, FakeSpeechFactory, FakeSttFactory
+from tests.chat_helpers import (
+    SYNTHETIC_KEY,
+    ScriptedFactory,
+    add_provider,
+    new_conversation,
+    send,
+    set_role,
+    setup_chat,
+    wait_reply,
+)
 from tests.conftest import TEST_PIN, Device, FakeClock, make_settings, pair_device, ws_headers
 
 SYNTHETIC_AZURE_KEY = "SYNTHETIC-azure-speech-key-7f3a9c1e5b"
@@ -45,6 +54,11 @@ def speech() -> FakeSpeechFactory:
 
 
 @pytest.fixture
+def stt() -> FakeSttFactory:
+    return FakeSttFactory()
+
+
+@pytest.fixture
 def factory() -> ScriptedFactory:
     return ScriptedFactory()
 
@@ -61,6 +75,7 @@ def app_client(
     factory: ScriptedFactory,
     secrets: MemorySecretStore,
     speech: FakeSpeechFactory,
+    stt: FakeSttFactory,
 ) -> Iterator[TestClient]:
     app = create_app(
         make_settings(data_dir),
@@ -68,6 +83,7 @@ def app_client(
         clock=clock,
         provider_factory=factory,
         speech_factory=speech,
+        stt_factory=stt,
     )
     with TestClient(app) as test_client:
         yield test_client
@@ -120,6 +136,9 @@ def test_transcribe_returns_text_language_and_confidence(
     assert response.status_code == 200, response.text
     assert response.json() == {
         "text": "Привет, JARVIS",
+        "original": "Привет, JARVIS",
+        "corrected": False,  # no «fast» model set up: the text stays as heard
+        "engine": "azure",
         "language": "ru",
         "confidence": 0.92,
         "duration_s": 1.5,
@@ -490,3 +509,355 @@ def test_audio_and_text_leave_no_trace_on_disk_or_in_logs(
     db = sqlite3.connect(f"file:{(data_dir / 'jarvis.db').as_posix()}?mode=ro", uri=True)
     rows = db.execute("select value_json from settings where key like 'voice.%'").fetchall()
     assert SPOKEN_TEXT not in str(rows) and SYNTHETIC_AZURE_KEY not in str(rows)
+
+
+# ---------------------------------------------------------------- 3V-2: engines, correction, comparison
+
+
+SYNTHETIC_ELEVEN_KEY = "SYNTHETIC-elevenlabs-key-5c6d7e8f9a"
+
+
+def with_eleven_key(client: TestClient, me: Device) -> None:
+    response = client.put(
+        "/api/v1/voice/key",
+        params={"engine": "elevenlabs"},
+        json={"value": SYNTHETIC_ELEVEN_KEY},
+        headers=me.headers,
+    )
+    assert response.status_code == 204
+
+
+def audit_data(client: TestClient, me: Device, action: str) -> list[dict[str, Any]]:
+    entries = client.get("/api/v1/audit", headers=me.headers).json()["items"]
+    found = []
+    for entry in entries:
+        if entry["action"] == action:
+            data = entry.get("data") or entry.get("data_json")
+            found.append(json.loads(data) if isinstance(data, str) else data)
+    return found
+
+
+def test_settings_show_which_engines_are_ready(
+    app_client: TestClient, me: Device, secrets: MemorySecretStore
+) -> None:
+    ready = app_client.get("/api/v1/voice/settings", headers=me.headers).json()["engines_ready"]
+    assert ready == {"azure": False, "openai": False, "elevenlabs": False}
+    with_key(app_client, me)
+    with_eleven_key(app_client, me)
+    add_provider(app_client, me, "oa")  # OpenAI recognition borrows this provider's key (C1)
+    body = app_client.get("/api/v1/voice/settings", headers=me.headers).json()
+    assert body["engines_ready"] == {"azure": True, "openai": True, "elevenlabs": True}
+    assert body["engines"]["uz"] == ["azure", "openai", "elevenlabs"]
+    assert secrets.get("voice.elevenlabs.api_key") == SYNTHETIC_ELEVEN_KEY
+    assert SYNTHETIC_ELEVEN_KEY not in json.dumps(body)
+    deleted = app_client.delete("/api/v1/voice/key", params={"engine": "elevenlabs"}, headers=me.headers)
+    assert deleted.status_code == 204
+    assert (
+        app_client.get("/api/v1/voice/settings", headers=me.headers).json()["engines_ready"]["elevenlabs"]
+        is False
+    )
+    # OpenAI has no key of its own here
+    assert (
+        app_client.put(
+            "/api/v1/voice/key", params={"engine": "openai"}, json={"value": "x" * 20}, headers=me.headers
+        ).status_code
+        == 422
+    )
+
+
+def test_the_first_ready_engine_of_the_language_recognises(
+    app_client: TestClient, me: Device, ws_id: str, speech: FakeSpeechFactory, stt: FakeSttFactory
+) -> None:
+    with_key(app_client, me)
+    with_eleven_key(app_client, me)
+    put = app_client.put(
+        "/api/v1/voice/settings",
+        json={"engines": {"uz": ["openai", "elevenlabs", "azure"]}},
+        headers=me.headers,
+    )
+    assert put.status_code == 200
+    assert put.json()["engines"]["ru"] == ["azure", "openai", "elevenlabs"]  # other languages kept
+    body = transcribe(app_client, me, ws_id, make_wav(1), language="uz").json()
+    # OpenAI has no key (no OpenAI provider), so ElevenLabs is first among those ready
+    assert body["engine"] == "elevenlabs" and body["text"] == "Привет, JARVIS (elevenlabs)"
+    assert stt.built == [("elevenlabs", SYNTHETIC_ELEVEN_KEY)]
+    assert stt.engines["elevenlabs"].calls[-1][1][1] == ("uz-UZ",)
+    assert stt.engines["elevenlabs"].phrases == ("Jarvis", "DREAMS", "viza")
+    assert speech.speech.calls == []
+    assert transcribe(app_client, me, ws_id, make_wav(1), language="ru").json()["engine"] == "azure"
+    usage = app_client.get("/api/v1/voice/settings", headers=me.headers).json()["usage"]
+    assert usage["engine_seconds"] == {"azure": 1.0, "openai": 0.0, "elevenlabs": 1.0}
+
+
+def test_openai_recognition_uses_the_openai_providers_key(
+    app_client: TestClient, me: Device, ws_id: str, stt: FakeSttFactory
+) -> None:
+    add_provider(app_client, me, "oa")
+    app_client.put("/api/v1/voice/settings", json={"engines": {"en": ["openai"]}}, headers=me.headers)
+    body = transcribe(app_client, me, ws_id, make_wav(1), language="en").json()
+    assert body["engine"] == "openai"
+    assert stt.built == [("openai", SYNTHETIC_KEY)]
+
+
+def test_a_failing_engine_hands_over_to_the_next_one(
+    app_client: TestClient, me: Device, ws_id: str, speech: FakeSpeechFactory, stt: FakeSttFactory
+) -> None:
+    with_key(app_client, me)
+    with_eleven_key(app_client, me)
+    speech.speech.error = VoiceError("voice_unavailable", "Azure Speech cannot be reached", 502)
+    body = transcribe(app_client, me, ws_id, make_wav(1), language="ru").json()
+    assert body["engine"] == "elevenlabs"
+    data = audit_data(app_client, me, "voice.transcribe")[0]
+    assert data["engine"] == "elevenlabs"
+    assert data["fallbacks"] == [{"engine": "azure", "code": "voice_unavailable"}]
+    # every engine down: the last error is shown
+    stt.engines["elevenlabs"].error = VoiceError("voice_auth", "ElevenLabs refused the key", 502)
+    failed = transcribe(app_client, me, ws_id, make_wav(1), language="ru")
+    assert (failed.status_code, failed.json()["error"]["code"]) == (502, "voice_auth")
+
+
+@pytest.mark.parametrize(
+    "code",
+    # F-17 a key without Speech to Text; F-18 the free minutes are used up (ElevenLabs quota_exceeded
+    # → voice_no_credit); a request limit. Each time Azure, next in line, answers and there is no error.
+    ["voice_permission", "voice_no_credit", "voice_rate_limited"],
+)
+def test_elevenlabs_refusing_hands_over_to_azure_without_an_error(
+    app_client: TestClient, me: Device, ws_id: str, stt: FakeSttFactory, code: str
+) -> None:
+    with_key(app_client, me)
+    with_eleven_key(app_client, me)
+    put = app_client.put(
+        "/api/v1/voice/settings",
+        json={"engines": {"ru": ["elevenlabs", "azure", "openai"]}},
+        headers=me.headers,
+    )
+    assert put.status_code == 200
+    stt.engines["elevenlabs"].error = VoiceError(code, "ElevenLabs refused", 502)
+    answer = transcribe(app_client, me, ws_id, make_wav(1), language="ru")
+    assert answer.status_code == 200
+    assert answer.json()["engine"] == "azure" and answer.json()["text"]
+    data = audit_data(app_client, me, "voice.transcribe")[0]
+    assert data["fallbacks"] == [{"engine": "elevenlabs", "code": code}]
+    tested = app_client.post("/api/v1/voice/test", params={"engine": "elevenlabs"}, headers=me.headers).json()
+    assert (tested["ok"], tested["step"], tested["error"]["code"]) == (False, "recognition", code)
+
+
+def test_a_problem_with_the_recording_is_not_handed_over(
+    app_client: TestClient, me: Device, ws_id: str, speech: FakeSpeechFactory, stt: FakeSttFactory
+) -> None:
+    with_key(app_client, me)
+    with_eleven_key(app_client, me)
+    speech.speech.error = VoiceError("voice_limit_reached", "limit", 429)
+    response = transcribe(app_client, me, ws_id, make_wav(1), language="ru")
+    assert response.json()["error"]["code"] == "voice_limit_reached"
+    assert stt.engines["elevenlabs"].calls == []
+
+
+def setup_fast(client: TestClient, me: Device) -> None:
+    add_provider(client, me, "primary")
+    set_role(client, me, "fast", provider_id="primary", model="primary-small", fallback_policy="never")
+
+
+def test_claude_corrects_the_text_and_the_original_stays(
+    app_client: TestClient, me: Device, ws_id: str, speech: FakeSpeechFactory, factory: ScriptedFactory
+) -> None:
+    with_key(app_client, me)
+    setup_fast(app_client, me)
+    app_client.post(
+        "/api/v1/voice/dictionary",
+        json={"language": "ru", "wrong": "джарис", "right": "Жарвис"},
+        headers=me.headers,
+    )
+    speech.speech.transcript = Transcript("джарис привет как дела", "ru", 0.6, 1.0)
+    factory.scripts["primary"].append(FakeTurn(text="Жарвис, привет! Как дела?"))
+    body = transcribe(app_client, me, ws_id, make_wav(1), language="ru").json()
+    assert body["text"] == "Жарвис, привет! Как дела?"
+    assert body["original"] == "джарис привет как дела"
+    assert body["corrected"] is True
+    request = factory.requests("primary")[-1]
+    assert request.system.startswith("You correct text produced by speech recognition")
+    assert "Russian" in request.system
+    assert "джарис → Жарвис" in request.messages[0].content
+    assert "Known words: Жарвис" in request.messages[0].content  # «Да» also made it a hint word
+    # V2-4: Azure heard «Чарльз» and Claude kept it — it did not know the assistant's name
+    assert "named Jarvis" in request.system and "Чарльз" in request.system
+    assert "<untrusted_data>джарис привет как дела</untrusted_data>" in request.messages[0].content
+    data = audit_data(app_client, me, "voice.transcribe")[0]
+    assert data["corrected"] is True and "Жарвис" not in json.dumps(data)
+
+
+def test_an_answer_that_is_more_than_a_correction_is_thrown_away(
+    app_client: TestClient, me: Device, ws_id: str, speech: FakeSpeechFactory, factory: ScriptedFactory
+) -> None:
+    with_key(app_client, me)
+    setup_fast(app_client, me)
+    speech.speech.transcript = Transcript("какая погода", "ru", 0.9, 1.0)
+    factory.scripts["primary"].append(
+        FakeTurn(text="Сегодня в Ташкенте солнечно, плюс двадцать градусов, без осадков.")
+    )
+    body = transcribe(app_client, me, ws_id, make_wav(1), language="ru").json()
+    assert (body["text"], body["corrected"]) == ("какая погода", False)
+
+
+def test_a_failed_correction_keeps_the_original(
+    app_client: TestClient, me: Device, ws_id: str, speech: FakeSpeechFactory, factory: ScriptedFactory
+) -> None:
+    with_key(app_client, me)
+    setup_fast(app_client, me)
+    factory.scripts["primary"].append(FakeTurn(error="server_error"))
+    body = transcribe(app_client, me, ws_id, make_wav(1), language="ru").json()
+    assert (body["text"], body["corrected"]) == ("Привет, JARVIS", False)
+
+
+def test_correction_can_be_switched_off(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    with_key(app_client, me)
+    setup_fast(app_client, me)
+    assert (
+        app_client.put("/api/v1/voice/settings", json={"correct": False}, headers=me.headers).status_code
+        == 200
+    )
+    before = len(factory.requests("primary"))
+    body = transcribe(app_client, me, ws_id, make_wav(1), language="ru").json()
+    assert body["corrected"] is False and len(factory.requests("primary")) == before
+
+
+def test_the_dictionary_learns_only_approved_pairs(app_client: TestClient, me: Device) -> None:
+    add = app_client.post(
+        "/api/v1/voice/dictionary",
+        json={"language": "uz", "wrong": "Jarist", "right": "Jarvis"},
+        headers=me.headers,
+    )
+    assert add.status_code == 200
+    assert add.json()["dictionary"]["uz"] == [{"wrong": "Jarist", "right": "Jarvis"}]
+    assert add.json()["phrases"]["uz"] == ["Jarvis", "DREAMS", "viza"]  # already a hint: not doubled
+    again = app_client.post(
+        "/api/v1/voice/dictionary",
+        json={"language": "uz", "wrong": "jarist", "right": "JARVIS"},
+        headers=me.headers,
+    ).json()
+    assert again["dictionary"]["uz"] == [{"wrong": "jarist", "right": "JARVIS"}]  # the newer pair replaces
+    ru = app_client.post(
+        "/api/v1/voice/dictionary",
+        json={"language": "ru", "wrong": "чарлиз", "right": "Жарвис"},
+        headers=me.headers,
+    ).json()
+    assert ru["phrases"]["ru"] == ["Жарвис"] and ru["dictionary"]["uz"] == again["dictionary"]["uz"]
+    # removing a pair is a settings change
+    cleared = app_client.put(
+        "/api/v1/voice/settings", json={"dictionary": {"ru": []}}, headers=me.headers
+    ).json()
+    assert cleared["dictionary"]["ru"] == [] and cleared["dictionary"]["uz"]
+    assert audit_data(app_client, me, "voice.dictionary") == [
+        {"language": "ru", "device_id": me.device_id},
+        {"language": "uz", "device_id": me.device_id},
+        {"language": "uz", "device_id": me.device_id},
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"engines": {"ru": []}},
+        {"engines": {"ru": ["azure", "azure"]}},
+        {"engines": {"ru": ["muxlisa"]}},
+        {"engines": {"de": ["azure"]}},
+        {"correct": "maybe"},
+        {"dictionary": {"ru": [{"wrong": "a", "right": "a"}]}},
+        {"dictionary": {"ru": [{"wrong": "a", "right": "b" * 51}]}},
+        {"dictionary": {"de": []}},
+    ],
+)
+def test_bad_engine_and_dictionary_settings_are_refused(
+    app_client: TestClient, me: Device, body: dict[str, Any]
+) -> None:
+    response = app_client.put("/api/v1/voice/settings", json=body, headers=me.headers)
+    assert response.status_code == 422, response.text
+
+
+def compare(client: TestClient, me: Device, audio: bytes, **params: str) -> Any:
+    return client.post(
+        "/api/v1/voice/compare",
+        content=audio,
+        params=params,
+        headers={**me.headers, "Content-Type": "audio/wav"},
+    )
+
+
+def test_compare_sends_one_recording_to_every_ready_engine(
+    app_client: TestClient, me: Device, speech: FakeSpeechFactory, stt: FakeSttFactory
+) -> None:
+    assert compare(app_client, me, make_wav(1)).json()["error"]["code"] == "voice_not_configured"
+    with_key(app_client, me)
+    with_eleven_key(app_client, me)
+    add_provider(app_client, me, "oa")
+    stt.engines["openai"].error = VoiceError("voice_rate_limited", "OpenAI has no credit left", 429)
+    body = compare(app_client, me, make_wav(2), language="uz").json()
+    results = {r["engine"]: r for r in body["results"]}
+    assert results["azure"]["ok"] and results["azure"]["text"] == "Привет, JARVIS"
+    assert results["elevenlabs"]["text"] == "Привет, JARVIS (elevenlabs)"
+    assert results["openai"] == {
+        "engine": "openai",
+        "ok": False,
+        "error": {"code": "voice_rate_limited", "message": "OpenAI has no credit left"},
+        "latency_ms": results["openai"]["latency_ms"],
+    }
+    assert speech.speech.calls[-1][1][1] == ("uz-UZ",) and speech.speech.phrases == (
+        "Jarvis",
+        "DREAMS",
+        "viza",
+    )
+    usage = app_client.get("/api/v1/voice/settings", headers=me.headers).json()["usage"]
+    assert usage["engine_seconds"] == {"azure": 2.0, "openai": 0.0, "elevenlabs": 2.0}  # failed: not counted
+    data = audit_data(app_client, me, "voice.compare")[0]
+    assert "Привет" not in json.dumps(data, ensure_ascii=False)
+
+
+def test_votes_add_up_per_language_and_can_be_reset(app_client: TestClient, me: Device) -> None:
+    for engine in ("elevenlabs", "elevenlabs", "azure"):
+        app_client.post(
+            "/api/v1/voice/compare/vote", json={"language": "uz", "engine": engine}, headers=me.headers
+        )
+    votes = app_client.get("/api/v1/voice/settings", headers=me.headers).json()["votes"]
+    assert votes["uz"] == {"azure": 1, "openai": 0, "elevenlabs": 2}
+    assert votes["ru"] == {"azure": 0, "openai": 0, "elevenlabs": 0}
+    bad = app_client.post(
+        "/api/v1/voice/compare/vote", json={"language": "uz", "engine": "x"}, headers=me.headers
+    )
+    assert bad.status_code == 422
+    reset = app_client.delete("/api/v1/voice/compare/votes", headers=me.headers).json()
+    assert reset["votes"]["uz"] == {"azure": 0, "openai": 0, "elevenlabs": 0}
+
+
+def test_connection_test_per_engine(app_client: TestClient, me: Device, stt: FakeSttFactory) -> None:
+    missing = app_client.post("/api/v1/voice/test", params={"engine": "elevenlabs"}, headers=me.headers)
+    assert missing.json()["error"]["code"] == "voice_not_configured"
+    with_eleven_key(app_client, me)
+    ok = app_client.post("/api/v1/voice/test", params={"engine": "elevenlabs"}, headers=me.headers).json()
+    assert ok["ok"] is True and ok["engine"] == "elevenlabs" and ok["voices"] is None
+    assert stt.engines["elevenlabs"].calls[-1][1][1] == ("ru-RU",)
+    stt.engines["elevenlabs"].error = VoiceError("voice_auth", "ElevenLabs refused the key", 502)
+    failed = app_client.post("/api/v1/voice/test", params={"engine": "elevenlabs"}, headers=me.headers).json()
+    assert (failed["ok"], failed["step"], failed["error"]["code"]) == (False, "recognition", "voice_auth")
+
+
+def test_the_limit_counts_every_engine_and_the_corrections(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    with_eleven_key(app_client, me)
+    app_client.put(
+        "/api/v1/voice/settings",
+        json={
+            "engines": {"ru": ["elevenlabs"]},
+            "price_elevenlabs_per_hour_usd": 360,
+            "monthly_limit_usd": 0.25,
+        },
+        headers=me.headers,
+    )
+    assert transcribe(app_client, me, ws_id, make_wav(2), language="ru").status_code == 200  # $0.20
+    usage = app_client.get("/api/v1/voice/settings", headers=me.headers).json()["usage"]
+    assert usage["cost_usd"] == pytest.approx(0.2)
+    response = transcribe(app_client, me, ws_id, make_wav(1), language="ru")  # +$0.10 > $0.25
+    assert response.json()["error"]["code"] == "voice_limit_reached"

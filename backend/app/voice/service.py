@@ -7,19 +7,24 @@ from __future__ import annotations
 
 import io
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import now_iso
 from app.core.errors import ApiError
+from app.db.models import Provider
 from app.platform.secrets import SecretStore
 from app.services.settings import get_value, set_value
 from app.voice.azure import REGION_RE, VOICE_RE
-from app.voice.base import LOCALES, VoiceError
+from app.voice.base import ENGINES, LOCALES, VoiceError
 
 KEY_SECRET = "voice.azure.api_key"  # noqa: S105 (SecretStore entry name, not a value)
+# Phase 3V-2 (D-30): ElevenLabs has its own key; OpenAI uses the OpenAI provider's key (C1)
+KEY_SECRETS = {"azure": KEY_SECRET, "elevenlabs": "voice.elevenlabs.api_key"}
+COMPARE_KEY = "voice.compare"
 SETTINGS_KEY = "voice.settings"
 USAGE_KEY = "voice.usage"
 SAMPLE_RATE = 16_000
@@ -42,9 +47,27 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "uz": ["Jarvis", "DREAMS", "viza"],
         "en": ["JARVIS", "DREAMS", "visa"],
     },
+    # 3V-2 (D-30): recognition engines per language, the first that is set up is used and the
+    # others are fallbacks. Azure stays first until the owner's comparison says otherwise.
+    "engines": {lang: list(ENGINES) for lang in ("ru", "uz", "en")},
+    # official prices on 2026-12-14: OpenAI gpt-transcribe $0.0045/min; ElevenLabs Scribe v3
+    # $0.20/h plus $0.05/h for hint words
+    "price_openai_per_hour_usd": 0.27,
+    "price_elevenlabs_per_hour_usd": 0.25,
+    # Claude («fast» role) fixes spelling and names after recognition (owner's choice C4: always)
+    "correct": True,
+    # pairs the owner approved after editing a recognised word: «wrong → right» per language
+    "dictionary": {"ru": [], "uz": [], "en": []},
 }
 MAX_PHRASES = 100
 MAX_PHRASE_CHARS = 50
+MAX_DICTIONARY = 200
+LANGS = ("ru", "uz", "en")
+PRICE_KEYS = {
+    "azure": "price_stt_per_hour_usd",
+    "openai": "price_openai_per_hour_usd",
+    "elevenlabs": "price_elevenlabs_per_hour_usd",
+}
 
 
 # ---------------------------------------------------------------- settings
@@ -57,6 +80,9 @@ async def read_settings(session: AsyncSession) -> dict[str, Any]:
     # a one-list value from before F-12 is dropped: each language gets its own defaults
     phrases = stored.get("phrases")
     merged["phrases"] = {**DEFAULT_SETTINGS["phrases"], **(phrases if isinstance(phrases, dict) else {})}
+    for key in ("engines", "dictionary"):
+        value = stored.get(key)
+        merged[key] = {**DEFAULT_SETTINGS[key], **(value if isinstance(value, dict) else {})}
     return merged
 
 
@@ -74,7 +100,13 @@ def validate_settings(values: dict[str, Any]) -> dict[str, Any]:
             or not voice.startswith({"ru": "ru-", "uz": "uz-", "en": "en-"}[lang])
         ):
             raise ApiError(422, "validation_error", f"Voice for {lang!r} must be an Azure neural voice")
-    for key in ("monthly_limit_usd", "price_stt_per_hour_usd", "price_tts_per_million_chars_usd"):
+    for key in (
+        "monthly_limit_usd",
+        "price_stt_per_hour_usd",
+        "price_tts_per_million_chars_usd",
+        "price_openai_per_hour_usd",
+        "price_elevenlabs_per_hour_usd",
+    ):
         number = float(values[key])
         if not 0 <= number <= 1000:
             raise ApiError(422, "validation_error", f"{key} must be between 0 and 1000")
@@ -84,7 +116,47 @@ def validate_settings(values: dict[str, Any]) -> dict[str, Any]:
     ):
         raise ApiError(422, "validation_error", "Phrase hints are given per language: ru, uz, en")
     values["phrases"] = {lang: _clean_phrases(words) for lang, words in values["phrases"].items()}
+    engines = values["engines"]
+    if not isinstance(engines, dict) or any(
+        lang not in LANGS
+        or not isinstance(order, list)
+        or not order
+        or len(set(order)) != len(order)
+        or any(e not in ENGINES for e in order)
+        for lang, order in engines.items()
+    ):
+        raise ApiError(
+            422, "validation_error", f"Engines per language: a list chosen from {', '.join(ENGINES)}"
+        )
+    if not isinstance(values["correct"], bool):
+        raise ApiError(422, "validation_error", "correct must be true or false")
+    dictionary = values["dictionary"]
+    if not isinstance(dictionary, dict) or any(lang not in LANGS for lang in dictionary):
+        raise ApiError(422, "validation_error", "The dictionary is given per language: ru, uz, en")
+    values["dictionary"] = {lang: _clean_pairs(pairs) for lang, pairs in dictionary.items()}
     return values
+
+
+def _clean_pairs(pairs: Any) -> list[dict[str, str]]:
+    bad = ApiError(
+        422,
+        "validation_error",
+        f"Dictionary: at most {MAX_DICTIONARY} pairs per language, each word up to "
+        f"{MAX_PHRASE_CHARS} printable characters",
+    )
+    if not isinstance(pairs, list) or len(pairs) > MAX_DICTIONARY:
+        raise bad
+    clean: dict[str, dict[str, str]] = {}
+    for pair in pairs:
+        if not isinstance(pair, dict):
+            raise bad
+        wrong, right = str(pair.get("wrong", "")).strip(), str(pair.get("right", "")).strip()
+        if not wrong or not right or wrong == right:
+            raise bad
+        if any(len(w) > MAX_PHRASE_CHARS or not w.isprintable() for w in (wrong, right)):
+            raise bad
+        clean[wrong.lower()] = {"wrong": wrong, "right": right}  # a newer pair replaces an older one
+    return list(clean.values())
 
 
 def _clean_phrases(words: Any) -> list[str]:
@@ -107,8 +179,9 @@ def _clean_phrases(words: Any) -> list[str]:
 
 async def save_settings(session: AsyncSession, values: dict[str, Any]) -> dict[str, Any]:
     current = await read_settings(session)
-    if isinstance(values.get("phrases"), dict):  # a change to one language keeps the others
-        values = {**values, "phrases": {**current["phrases"], **values["phrases"]}}
+    for key in ("phrases", "engines", "dictionary"):  # a change to one language keeps the others
+        if isinstance(values.get(key), dict):
+            values = {**values, key: {**current[key], **values[key]}}
     clean = validate_settings({**current, **values})
     await set_value(session, SETTINGS_KEY, clean)
     return clean
@@ -119,6 +192,26 @@ async def save_settings(session: AsyncSession, values: dict[str, Any]) -> dict[s
 
 def key_set(secrets: SecretStore) -> bool:
     return bool(secrets.get(KEY_SECRET))
+
+
+async def openai_provider(session: AsyncSession) -> Provider | None:
+    """The OpenAI provider whose key recognition borrows (owner's choice C1): enabled, default first."""
+    return await session.scalar(
+        select(Provider)
+        .where(Provider.kind == "openai", Provider.enabled.is_(True))
+        .order_by(Provider.is_default.desc(), Provider.created_at)
+    )
+
+
+async def engine_key(session: AsyncSession, secrets: SecretStore, engine: str) -> str | None:
+    if engine == "openai":
+        provider = await openai_provider(session)
+        return secrets.get(provider.secret_ref) if provider else None
+    return secrets.get(KEY_SECRETS[engine])
+
+
+async def engines_ready(session: AsyncSession, secrets: SecretStore) -> dict[str, bool]:
+    return {engine: bool(await engine_key(session, secrets, engine)) for engine in ENGINES}
 
 
 def api_key(secrets: SecretStore) -> str:
@@ -135,22 +228,30 @@ def api_key(secrets: SecretStore) -> str:
 
 @dataclass
 class Usage:
+    """One month of voice spending. ``stt_seconds`` is Azure (kept from 3V); 3V-2 adds seconds per
+    other engine and the cost of Claude's corrections (D-30), all under one limit (C5)."""
+
     month: str
     stt_seconds: float = 0.0
     tts_chars: int = 0
+    engine_seconds: dict[str, float] = field(default_factory=dict)  # openai / elevenlabs
+    correction_usd: float = 0.0
+
+    def seconds(self, engine: str) -> float:
+        return self.stt_seconds if engine == "azure" else self.engine_seconds.get(engine, 0.0)
 
     def cost(self, prices: dict[str, Any]) -> float:
-        return round(
-            self.stt_seconds / 3600 * float(prices["price_stt_per_hour_usd"])
-            + self.tts_chars / 1_000_000 * float(prices["price_tts_per_million_chars_usd"]),
-            4,
-        )
+        stt = sum(self.seconds(e) / 3600 * float(prices[PRICE_KEYS[e]]) for e in ENGINES)
+        tts = self.tts_chars / 1_000_000 * float(prices["price_tts_per_million_chars_usd"])
+        return round(stt + tts + self.correction_usd, 4)
 
     def out(self, prices: dict[str, Any]) -> dict[str, Any]:
         return {
             "month": self.month,
             "stt_seconds": round(self.stt_seconds, 1),
             "tts_chars": self.tts_chars,
+            "engine_seconds": {e: round(self.seconds(e), 1) for e in ENGINES},
+            "correction_usd": round(self.correction_usd, 4),
             "cost_usd": self.cost(prices),
             "limit_usd": float(prices["monthly_limit_usd"]),
         }
@@ -165,15 +266,37 @@ async def read_usage(session: AsyncSession) -> Usage:
     month = _this_month()
     if stored.get("month") != month:  # a new month starts from zero
         return Usage(month)
-    return Usage(month, float(stored.get("stt_seconds", 0)), int(stored.get("tts_chars", 0)))
+    engines = stored.get("engine_seconds")
+    return Usage(
+        month,
+        float(stored.get("stt_seconds", 0)),
+        int(stored.get("tts_chars", 0)),
+        {str(k): float(v) for k, v in engines.items()} if isinstance(engines, dict) else {},
+        float(stored.get("correction_usd", 0)),
+    )
+
+
+def _plus(usage: Usage, engine: str, stt_seconds: float, tts_chars: int, correction_usd: float) -> Usage:
+    engines = dict(usage.engine_seconds)
+    azure = usage.stt_seconds
+    if engine == "azure":
+        azure += stt_seconds
+    else:
+        engines[engine] = engines.get(engine, 0.0) + stt_seconds
+    return Usage(
+        usage.month, azure, usage.tts_chars + tts_chars, engines, usage.correction_usd + correction_usd
+    )
 
 
 async def check_limit(
-    session: AsyncSession, prices: dict[str, Any], stt_seconds: float = 0, tts_chars: int = 0
+    session: AsyncSession,
+    prices: dict[str, Any],
+    stt_seconds: float = 0,
+    tts_chars: int = 0,
+    engine: str = "azure",
 ) -> None:
     """Refuse a call that would take this month past the limit (B7)."""
-    usage = await read_usage(session)
-    planned = Usage(usage.month, usage.stt_seconds + stt_seconds, usage.tts_chars + tts_chars)
+    planned = _plus(await read_usage(session), engine, stt_seconds, tts_chars, 0.0)
     if planned.cost(prices) > float(prices["monthly_limit_usd"]):
         raise VoiceError(
             "voice_limit_reached",
@@ -182,15 +305,23 @@ async def check_limit(
         )
 
 
-async def add_usage(session: AsyncSession, stt_seconds: float = 0, tts_chars: int = 0) -> None:
-    usage = await read_usage(session)
+async def add_usage(
+    session: AsyncSession,
+    stt_seconds: float = 0,
+    tts_chars: int = 0,
+    engine: str = "azure",
+    correction_usd: float = 0.0,
+) -> None:
+    usage = _plus(await read_usage(session), engine, stt_seconds, tts_chars, correction_usd)
     await set_value(
         session,
         USAGE_KEY,
         {
             "month": usage.month,
-            "stt_seconds": usage.stt_seconds + stt_seconds,
-            "tts_chars": usage.tts_chars + tts_chars,
+            "stt_seconds": usage.stt_seconds,
+            "tts_chars": usage.tts_chars,
+            "engine_seconds": usage.engine_seconds,
+            "correction_usd": usage.correction_usd,
         },
     )
 

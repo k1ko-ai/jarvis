@@ -74,7 +74,7 @@ describe("MicButton", () => {
     expect(recorder.start).toHaveBeenCalled();
     expect(button()).toHaveAttribute("aria-pressed", "true");
     await act(async () => fireEvent.pointerDown(button()));
-    await waitFor(() => expect(onText).toHaveBeenCalledWith(expect.objectContaining({ text: "Создай задачу: купить хлеб", confidence: 0.91 })));
+    await waitFor(() => expect(onText).toHaveBeenCalledWith(expect.objectContaining({ text: "Создай задачу: купить хлеб", confidence: 0.91 }), "ru"));
     expect(recorder.stop).toHaveBeenCalled();
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.some((u) => u.includes("/voice/transcribe"))).toBe(true);
@@ -130,7 +130,7 @@ describe("MicButton", () => {
     const { onText } = mount({ transcript: { error: "voice_unavailable", status: 502 } });
     await act(async () => fireEvent.pointerDown(button()));
     await act(async () => fireEvent.pointerDown(button()));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Azure Speech недоступен");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сервис голоса недоступен");
     expect(onText).not.toHaveBeenCalled();
     expect(button()).not.toBeDisabled();
   });

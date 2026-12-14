@@ -4,7 +4,18 @@ import { api, ApiError, getSessionToken } from "./client";
 
 export type VoiceLanguage = "ru" | "uz" | "en";
 
-export interface VoiceUsage { month: string; stt_seconds: number; tts_chars: number; cost_usd: number; limit_usd: number }
+/** Phase 3V-2 (D-30): recognition engines, tried in the order set per language. */
+export type VoiceEngine = "azure" | "openai" | "elevenlabs";
+export const ENGINES: VoiceEngine[] = ["azure", "openai", "elevenlabs"];
+/** The chosen engine first, the others after it as fallbacks, in the usual order. */
+export const withFirst = (engine: VoiceEngine): VoiceEngine[] => [engine, ...ENGINES.filter((e) => e !== engine)];
+
+export interface VoiceUsage {
+  month: string; stt_seconds: number; tts_chars: number; cost_usd: number; limit_usd: number;
+  engine_seconds: Record<VoiceEngine, number>; correction_usd: number;
+}
+
+export interface DictionaryPair { wrong: string; right: string }
 
 export interface VoiceSettings {
   region: string;
@@ -15,16 +26,43 @@ export interface VoiceSettings {
   price_tts_per_million_chars_usd: number;
   /** F-11, F-12: words Azure should expect (phrase list), one list per language */
   phrases: Record<VoiceLanguage, string[]>;
+  /** 3V-2: recognition order per language; the first engine that is set up is used */
+  engines: Record<VoiceLanguage, VoiceEngine[]>;
+  price_openai_per_hour_usd: number;
+  price_elevenlabs_per_hour_usd: number;
+  /** 3V-2: Claude fixes spelling and names after recognition */
+  correct: boolean;
+  /** 3V-2: «wrong → right» pairs the owner approved */
+  dictionary: Record<VoiceLanguage, DictionaryPair[]>;
   key_set: boolean;
+  engines_ready: Record<VoiceEngine, boolean>;
+  votes: Record<VoiceLanguage, Record<VoiceEngine, number>>;
   usage: VoiceUsage;
   max_seconds: number;
 }
 
-export type VoiceSettingsUpdate = Partial<Omit<VoiceSettings, "key_set" | "usage" | "max_seconds">>;
+export type VoiceSettingsUpdate = Partial<Omit<VoiceSettings, "key_set" | "engines_ready" | "votes" | "usage" | "max_seconds">>;
 
-export interface Transcript { text: string; language: VoiceLanguage | null; confidence: number; duration_s: number }
+export interface Transcript {
+  text: string;
+  /** 3V-2: what the recogniser heard, before Claude's correction */
+  original: string;
+  corrected: boolean;
+  engine: VoiceEngine;
+  language: VoiceLanguage | null;
+  confidence: number;
+  duration_s: number;
+}
 
-export interface VoiceTestResult { ok: boolean; voices?: number; step?: string; error?: { code: string; message: string }; latency_ms: number }
+export interface VoiceTestResult {
+  ok: boolean; engine?: VoiceEngine; voices?: number | null; step?: string;
+  error?: { code: string; message: string }; latency_ms: number;
+}
+
+export interface CompareResult {
+  engine: VoiceEngine; ok: boolean; text?: string; confidence?: number;
+  error?: { code: string; message: string }; latency_ms: number;
+}
 
 /** Below this the recognised text is highlighted for checking (VOICE_SYSTEM §3). */
 export const LOW_CONFIDENCE = 0.6;
@@ -34,9 +72,16 @@ export function useVoiceSettings() {
 }
 
 export const saveVoiceSettings = (body: VoiceSettingsUpdate) => api<VoiceSettings>("/voice/settings", { method: "PUT", body });
-export const saveVoiceKey = (value: string) => api<void>("/voice/key", { method: "PUT", body: { value } });
-export const deleteVoiceKey = () => api<void>("/voice/key", { method: "DELETE" });
-export const testVoice = () => api<VoiceTestResult>("/voice/test", { method: "POST" });
+export type KeyEngine = "azure" | "elevenlabs"; // OpenAI uses the OpenAI provider's key
+export const saveVoiceKey = (value: string, engine: KeyEngine = "azure") =>
+  api<void>(`/voice/key?engine=${engine}`, { method: "PUT", body: { value } });
+export const deleteVoiceKey = (engine: KeyEngine = "azure") => api<void>(`/voice/key?engine=${engine}`, { method: "DELETE" });
+export const testVoice = (engine: VoiceEngine = "azure") => api<VoiceTestResult>(`/voice/test?engine=${engine}`, { method: "POST" });
+export const voteEngine = (language: VoiceLanguage, engine: VoiceEngine) =>
+  api<{ votes: VoiceSettings["votes"] }>("/voice/compare/vote", { method: "POST", body: { language, engine } });
+export const resetVotes = () => api<{ votes: VoiceSettings["votes"] }>("/voice/compare/votes", { method: "DELETE" });
+export const addToDictionary = (language: VoiceLanguage, wrong: string, right: string) =>
+  api<VoiceSettings>("/voice/dictionary", { method: "POST", body: { language, wrong, right } });
 
 async function raw(path: string, init: RequestInit & { workspaceId?: string }): Promise<Response> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
@@ -62,6 +107,14 @@ export async function transcribe(workspaceId: string | undefined, wav: Blob, lan
     method: "POST", workspaceId, body: wav, headers: { Accept: "application/json", "Content-Type": "audio/wav" },
   });
   return (await response.json()) as Transcript;
+}
+
+/** 3V-2: one recording to every engine that is set up, results side by side (Settings → Голос). */
+export async function compareEngines(wav: Blob, language: VoiceLanguage): Promise<CompareResult[]> {
+  const response = await raw(`/voice/compare?language=${language}`, {
+    method: "POST", body: wav, headers: { Accept: "application/json", "Content-Type": "audio/wav" },
+  });
+  return ((await response.json()) as { results: CompareResult[] }).results;
 }
 
 export async function speak(workspaceId: string | undefined, messageId: string, signal?: AbortSignal): Promise<Blob> {

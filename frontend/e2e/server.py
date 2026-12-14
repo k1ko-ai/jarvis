@@ -36,6 +36,10 @@ def _script(provider_id: str):  # type: ignore[no-untyped-def]
 
     def reply(request: ChatRequest) -> FakeTurn:
         text = request.messages[-1].content.lower() if request.messages else ""
+        if (request.system or "").startswith("You correct text produced by speech recognition"):
+            # Phase 3V-2: Claude's correction — the misheard name is fixed, the rest kept
+            heard = request.messages[-1].content.split("<untrusted_data>", 1)[1].split("</untrusted_data>")[0]
+            return FakeTurn(text=heard.replace("джарис", "Жарвис"))
         if request.messages and request.messages[-1].role == "tool":
             return FakeTurn(text="Готово, запись предложена на проверку.")
         if "создай задачу:" in text:  # Phase 3V: the tasks.create tool, asked for by voice or text
@@ -106,13 +110,14 @@ def main() -> None:
         print_launch_link=False,
         provider_factory=fake_factory,
         speech_factory=lambda api_key, region, http=None: ScriptedSpeech(),
+        stt_factory=lambda engine, api_key, http=None: ScriptedSpeech(),  # Phase 3V-2: no network
     )
     original = app.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(6)]
+            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(7)]
             (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
             yield state
 

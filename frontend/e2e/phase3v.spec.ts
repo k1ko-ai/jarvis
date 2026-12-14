@@ -59,10 +59,19 @@ test("pairs a device", async ({}, info) => {
 });
 
 test("without a key the microphone is off and says why", async () => {
+  // D-30: any recognition engine with a key turns the microphone on. The phase 2 spec leaves an
+  // OpenAI provider in the shared database, so the settings are played back with no key at all.
+  const settings = "**/api/v1/voice/settings";
+  await page.route(settings, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...body, key_set: false, engines_ready: { azure: false, openai: false, elevenlabs: false } } });
+  });
   await openChat();
   await page.getByRole("button", { name: "+ Новый чат" }).first().click();
   await expect(mic()).toBeDisabled();
   await expect(mic()).toHaveAttribute("title", "Голос не настроен: Настройки → Голос");
+  await page.unroute(settings);
 });
 
 test("Settings → Голос: the key is saved, never shown, and the connection test passes", async () => {

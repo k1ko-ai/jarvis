@@ -63,7 +63,8 @@ from app.services import settings as settings_service
 from app.services import system as system_service
 from app.services.llm_registry import ProviderFactory
 from app.voice.azure import build_speech
-from app.voice.base import SpeechFactory
+from app.voice.base import SpeechFactory, SttFactory
+from app.voice.engines import build_stt
 
 API_PREFIX = "/api/v1"
 
@@ -165,6 +166,7 @@ def create_app(
     clock: Clock | None = None,
     provider_factory: ProviderFactory | None = None,
     speech_factory: SpeechFactory | None = None,
+    stt_factory: SttFactory | None = None,
     print_launch_link: bool | None = None,
     embedder: Embedder | Literal["default"] | None = "default",
 ) -> FastAPI:
@@ -192,6 +194,7 @@ def create_app(
             clock=clock or time.monotonic,
             provider_factory=provider_factory or build_provider,
             speech_factory=speech_factory or build_speech,
+            stt_factory=stt_factory or build_stt,
         )
         async with runtime.sessionmaker() as session:
             await settings_service.seed(session)
