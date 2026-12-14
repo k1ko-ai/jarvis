@@ -9,8 +9,10 @@ Usage: python e2e/server.py <port> <data_dir>
 
 from __future__ import annotations
 
+import io
 import shutil
 import sys
+import wave
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -25,6 +27,8 @@ from app.llm.fake import FakeLLMProvider, FakeTurn  # noqa: E402
 from app.llm.types import ChatRequest, ToolCall  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.platform.secrets import MemorySecretStore  # noqa: E402
+from app.voice.base import Transcript  # noqa: E402
+from app.voice.fake import FakeSpeech  # noqa: E402
 
 
 def _script(provider_id: str):  # type: ignore[no-untyped-def]
@@ -34,6 +38,9 @@ def _script(provider_id: str):  # type: ignore[no-untyped-def]
         text = request.messages[-1].content.lower() if request.messages else ""
         if request.messages and request.messages[-1].role == "tool":
             return FakeTurn(text="Готово, запись предложена на проверку.")
+        if "создай задачу:" in text:  # Phase 3V: the tasks.create tool, asked for by voice or text
+            title = request.messages[-1].content.split(":", 1)[1].strip()
+            return FakeTurn(tool_calls=[ToolCall("t1", "tasks.create", {"title": title})])
         if "предложи в память:" in text:  # Phase 3: the memory.propose tool -> an entry for review
             content = request.messages[-1].content.split(":", 1)[1].strip()
             return FakeTurn(tool_calls=[ToolCall("p1", "memory.propose", {"content": content})])
@@ -57,6 +64,29 @@ def fake_factory(*, kind: str, provider_id: str, api_key: str | None, **_: objec
     return FakeLLMProvider(provider_id, script=_script(provider_id), models=("fake-small", "fake-large"))
 
 
+def _silence(seconds: int) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(8000)
+        wav.writeframes(b"\x00\x00" * 8000 * seconds)
+    return out.getvalue()
+
+
+class ScriptedSpeech(FakeSpeech):
+    """No Azure in the browser suite: a short phrase is heard clearly, a long one is not (Phase 3V)."""
+
+    async def transcribe(self, wav: bytes, locales: object, phrases: object = ()) -> Transcript:
+        seconds = (len(wav) - 44) / 32000
+        if seconds >= 2.5:
+            return Transcript("Синтетика: неуверенная фраза", "ru", 0.41, seconds)
+        return Transcript("Создай задачу: проверить голосовой ввод", "ru", 0.93, seconds)
+
+    async def speak(self, text: str, language: str, voice: str) -> bytes:
+        return _silence(5)  # long enough to press Stop while it plays
+
+
 def main() -> None:
     port = int(sys.argv[1])
     data_dir = Path(sys.argv[2]).resolve()
@@ -71,7 +101,11 @@ def main() -> None:
         launch_code_ttl_s=3600,
     )
     app = create_app(
-        settings, secret_store=MemorySecretStore(), print_launch_link=False, provider_factory=fake_factory
+        settings,
+        secret_store=MemorySecretStore(),
+        print_launch_link=False,
+        provider_factory=fake_factory,
+        speech_factory=lambda api_key, region, http=None: ScriptedSpeech(),
     )
     original = app.router.lifespan_context
 

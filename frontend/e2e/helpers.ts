@@ -64,6 +64,26 @@ export class Coverage {
   }
 }
 
+/**
+ * Phase 3V: the voice controls are exercised in phase3v.spec.ts, not in the older suites' sweeps.
+ * Their names depend on state that loads late (key set or not), so every name they can have is
+ * listed here instead of being read from the page.
+ */
+const VOICE_CONTROL_NAMES = [
+  "Говорить", "Остановить запись", "Озвучить", "Стоп", "Загрузка…",
+  "Голос не настроен: Настройки → Голос", "Голос выключен в пространстве с данными клиентов",
+  "Включена экстренная остановка", "Проверить соединение", "Прослушать",
+  "Голос: русский", "Голос: узбекский", "Голос: английский",
+  // F-11: the recording language switch next to the microphone
+  "Язык записи: русский (нажмите, чтобы сменить)", "Язык записи: узбекский (нажмите, чтобы сменить)",
+  "Язык записи: английский (нажмите, чтобы сменить)",
+  "Говорить · нужна связь с ноутбуком",
+];
+
+export function skipVoiceControls(cov: Coverage): void {
+  VOICE_CONTROL_NAMES.forEach((name) => cov.used.add(name));
+}
+
 export async function expectTargetsAtLeast44px(page: Page): Promise<void> {
   const small = await page
     .locator("button:visible, a.btn:visible, a.nav-link:visible, select:visible, input:visible")

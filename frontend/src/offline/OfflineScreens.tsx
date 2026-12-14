@@ -174,7 +174,11 @@ export function OfflineApp() {
               <label className="field"><span>{t("offline.message")}</span>
                 <textarea rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t("offline.messagePlaceholder")} />
               </label>
-              <div><button type="submit" className="btn btn--primary" disabled={!draft.trim()}>{t("offline.toQueue")}</button></div>
+              <div className="row">
+                <button type="submit" className="btn btn--primary" disabled={!draft.trim()}>{t("offline.toQueue")}</button>
+                {/* Phase 3V: no voice offline — recognition needs the laptop */}
+                <button type="button" className="icon-btn" disabled title={`${t("voice.record")} · ${needsLaptop}`} aria-label={`${t("voice.record")} · ${needsLaptop}`} data-testid="mic-button-offline">🎙︎</button>
+              </div>
             </form>
           </section>
         )}

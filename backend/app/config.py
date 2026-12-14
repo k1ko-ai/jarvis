@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     # Phase 3 backups (D-17): the daily backup is checked at startup and then every N seconds;
     # 0 disables the automatic daily backup (manual backups still work).
     backup_check_interval_s: int = Field(default=3600, ge=0)
+    # Phase 3V voice (decision B4): the longest phrase, and the largest upload it can make
+    # (16 kHz mono 16-bit WAV = 32 000 bytes a second, plus the header).
+    voice_max_seconds: int = Field(default=60, ge=1, le=600)
+    voice_max_bytes: int = Field(default=2_000_000, ge=1000)
 
     @field_validator("allowed_origins", "allowed_hosts", mode="before")
     @classmethod

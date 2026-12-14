@@ -257,7 +257,24 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .composer__files { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .composer__files .chip { display: inline-flex; align-items: center; gap: 4px; cursor: default; padding-right: 0; }
 .composer__row { display: flex; gap: 8px; align-items: flex-end; }
-.composer__input { flex: 1; min-height: var(--tap); max-height: 200px; resize: none; field-sizing: content; }
+.composer__input { flex: 1; min-width: 120px; min-height: var(--tap); max-height: 200px; resize: none; field-sizing: content; }
+.composer__input--unsure { border-color: var(--warn); box-shadow: 0 0 0 2px #E0A43A44; }
+.composer__hint { margin: 6px 0 0; }
+/* Phase 3V: push-to-talk and read aloud */
+.mic { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+/* timer, «Распознаю…» and errors float above the buttons so the input keeps its width on a phone */
+.mic__timer, .mic__error {
+  position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 2; width: max-content; max-width: min(260px, 70vw);
+  padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-1);
+}
+.mic__lang { font-size: 0.8em; font-weight: 600; }
+.mic__button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mic__button--recording { color: var(--accent); border-color: var(--accent); animation: mic-pulse 1.2s ease-in-out infinite; }
+.mic__timer { font-size: 0.85em; color: var(--accent); }
+.mic__timer--warn { color: var(--warn); }
+.mic__error { color: var(--warn); }
+.msg__speak { margin-top: 6px; }
+@keyframes mic-pulse { 0%, 100% { box-shadow: 0 0 0 0 #5B8DEF66; } 50% { box-shadow: 0 0 0 8px #5B8DEF00; } }
 
 /* AI providers settings */
 .provider { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 10px; }

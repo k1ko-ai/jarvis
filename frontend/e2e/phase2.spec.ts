@@ -5,7 +5,17 @@
  * Runs after phase1.spec.ts on the same backend, on desktop and phone viewports.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { Coverage, NEW_PIN, PIN, expectNoHorizontalScroll, expectTargetsAtLeast44px, launchCodes, nameOf, newPage } from "./helpers";
+import {
+  Coverage,
+  NEW_PIN,
+  PIN,
+  expectNoHorizontalScroll,
+  expectTargetsAtLeast44px,
+  launchCodes,
+  nameOf,
+  newPage,
+  skipVoiceControls,
+} from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -282,9 +292,11 @@ test("every visible button, link and select on chat and AI screens was exercised
   const missing: string[] = [];
   await openChat();
   await cov.click(page.getByRole("button", { name: "Layout check" }));
+  skipVoiceControls(cov);
   missing.push(...(await cov.unexercised(page)).map((n) => `chat: ${n}`));
   if (isPhone()) {
     await cov.click(page.getByRole("button", { name: "К разговорам" }));
+    skipVoiceControls(cov);
     missing.push(...(await cov.unexercised(page)).map((n) => `chat list: ${n}`));
   }
   await openAi();

@@ -58,6 +58,7 @@ class ToolContext:
     memory: MemoryService | None = None
     workspace: Workspace | None = None
     on_memory_written: Callable[[WriteResult], Awaitable[None]] | None = None
+    modality: str = "text"  # of the owner's message that started the run (Phase 3V)
 
 
 Handler = Callable[[ToolContext, dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -207,7 +208,7 @@ async def _tasks_create(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any
         assigned_agent="owner",
         follow_up=None,
         follow_up_at=None,
-        origin="chat",
+        origin="voice" if ctx.modality == "voice" else "chat",
         conversation_id=ctx.conversation_id,
         created_at=now,
         started_at=None,

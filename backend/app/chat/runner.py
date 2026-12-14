@@ -359,6 +359,7 @@ class ChatRunner:
             memory=self.memory,
             workspace=workspace,
             on_memory_written=self._memory_written,
+            modality=user_message.modality,
         )
 
         for _round in range(MAX_TOOL_ROUNDS + 1):

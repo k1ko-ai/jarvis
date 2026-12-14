@@ -125,6 +125,7 @@ function TaskRow({ task, projectName, onEdit, onDelete, onMove }: {
           <p className="task__meta">
             <span className="tag">{t(`tasks.statuses.${task.status}`)}</span>
             <span className="tag tag--quiet">{t(`tasks.priorities.${task.priority}`)}</span>
+            {task.origin === "voice" && <span className="tag tag--quiet" title={t("voice.fromVoice")}>🎙︎ {t("voice.taskTag")}</span>}
             {task.deadline && <span className={`mono ${overdue ? "danger" : ""}`}>{formatDate(task.deadline)}</span>}
             {projectName && <span className="muted">· {projectName}</span>}
           </p>

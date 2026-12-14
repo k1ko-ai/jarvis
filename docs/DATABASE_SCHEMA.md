@@ -23,6 +23,10 @@ CREATE TABLE settings (
   value_json TEXT NOT NULL CHECK (json_valid(value_json)),
   updated_at TEXT NOT NULL
 );
+-- Phase 3V (D-24), без миграции: ключи `voice.settings` (регион, языки, голоса, лимит и цены)
+-- и `voice.usage` ({month, stt_seconds, tts_chars}, обнуляется в новом месяце). Ключ Azure —
+-- только в SecretStore (`voice.azure.api_key`), аудио и распознанный текст в базу не пишутся
+-- (текст попадает в `messages` только если владелец сам отправил сообщение).
 
 -- [P1] D-07: per-device auth. Only the SHA-256 of the device token is stored.
 CREATE TABLE devices (
@@ -134,7 +138,7 @@ CREATE TABLE messages (
   status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('streaming','done','cancelled','error')),
   error_code TEXT,
   language TEXT,                       -- ru | uz | en
-  modality TEXT NOT NULL DEFAULT 'text' CHECK (modality IN ('text','voice')),
+  modality TEXT NOT NULL DEFAULT 'text' CHECK (modality IN ('text','voice')),  -- Phase 3V: 'voice' = текст надиктован (POST messages {modality})
   tool_calls_json TEXT CHECK (tool_calls_json IS NULL OR json_valid(tool_calls_json)),
   attachments_json TEXT CHECK (attachments_json IS NULL OR json_valid(attachments_json)),  -- [{upload_id,name,mime,size}]
   agent_id TEXT,
@@ -335,7 +339,7 @@ CREATE TABLE tasks (
   follow_up_at TEXT,
   plan_json TEXT CHECK (plan_json IS NULL OR json_valid(plan_json)),
   plan_version INTEGER NOT NULL DEFAULT 0,
-  origin TEXT NOT NULL CHECK (origin IN ('chat','voice','automation','workflow','manual','api')),
+  origin TEXT NOT NULL CHECK (origin IN ('chat','voice','automation','workflow','manual','api')),  -- Phase 3V: tasks.create из голосового сообщения → 'voice'
   tainted INTEGER NOT NULL DEFAULT 0,
   result_summary TEXT,
   result_refs_json TEXT,

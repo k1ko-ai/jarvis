@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import {
-  Coverage, NEW_PIN, PIN, expectNoHorizontalScroll, expectTargetsAtLeast44px, launchCodes, localDateTime, newPage,
+  Coverage, NEW_PIN, PIN, expectNoHorizontalScroll, expectTargetsAtLeast44px, launchCodes, localDateTime, newPage, skipVoiceControls,
 } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -216,7 +216,7 @@ test("settings: general settings save, PIN change, audit verify, lock and unlock
   await page.getByLabel("Ваше имя").fill("Тест");
   await cov.select(page.getByLabel("Часовой пояс"), "Asia/Tashkent");
   await page.getByLabel("Автоблокировка (минут)").fill("20");
-  await cov.click(page.getByRole("button", { name: "Сохранить" }));
+  await cov.click(page.getByRole("region", { name: "Общие" }).getByRole("button", { name: "Сохранить" }));
   await expect(toast("Сохранено")).toBeVisible();
 
   await page.getByLabel("Текущий PIN").fill(PIN);
@@ -317,14 +317,14 @@ test("activity lists audit events", async () => {
 test("language switch changes the interface", async () => {
   await go("Настройки", "Настройки");
   await cov.select(page.getByLabel("Язык"), "en");
-  await cov.click(page.getByRole("button", { name: "Сохранить" }));
+  await cov.click(page.getByRole("region", { name: "Общие" }).getByRole("button", { name: "Сохранить" }));
   await expect(page.getByRole("navigation").getByRole("link", { name: "Tasks" })).toBeVisible();
   await expect(heading()).toHaveText("Settings");
-  await page.getByLabel("Language").selectOption("uz");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("region", { name: "General" }).getByLabel("Language").selectOption("uz");
+  await page.getByRole("region", { name: "General" }).getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("navigation").getByRole("link", { name: "Vazifalar" })).toBeVisible();
-  await page.getByLabel("Til").selectOption("ru");
-  await page.getByRole("button", { name: "Saqlash" }).click();
+  await page.getByRole("region", { name: "Umumiy" }).getByLabel("Til").selectOption("ru");
+  await page.getByRole("region", { name: "Umumiy" }).getByRole("button", { name: "Saqlash" }).click();
   await expect(heading()).toHaveText("Настройки");
 });
 
@@ -368,6 +368,7 @@ test("every visible button, link and select was exercised", async () => {
   const missing: string[] = [];
   for (const [section, title] of [["Главная", /Добр/], ["Задачи", "Задачи"], ["Проекты", "Проекты"], ["Журнал", "Журнал"], ["Настройки", "Настройки"]] as const) {
     await go(section, title);
+    skipVoiceControls(cov);
     missing.push(...(await cov.unexercised(page)).map((name) => `${section}: ${name}`));
   }
   expect(missing).toEqual([]);

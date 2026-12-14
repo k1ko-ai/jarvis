@@ -66,7 +66,7 @@ export interface UsedInfo {
 }
 export interface ChatMessage {
   id: string; conversation_id: string; client_msg_id: string | null; role: "user" | "assistant"; content: string;
-  status: MessageStatus; error_code: string | null; language: string | null; attachments: Attachment[];
+  status: MessageStatus; error_code: string | null; language: string | null; modality?: "text" | "voice"; attachments: Attachment[];
   used: UsedInfo | null; flags: { cg1_masked?: boolean }; tokens: { in: number | null; out: number | null } | null;
   run_id: string | null; feedback: FeedbackKind | null; created_at: string;
 }

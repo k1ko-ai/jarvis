@@ -70,7 +70,7 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 | GET/POST | `/conversations` | Список / создание `{title?, project_id?, agent_id?}` (scoped) |
 | PATCH/DELETE | `/conversations/{id}` | `{title?, agent_id?, override: {provider_id, model} \| null, archived?}` |
 | GET | `/conversations/{id}/messages` | История |
-| POST | `/conversations/{id}/messages` | `{client_msg_id, content, attachments?: [upload_id], mode?: "auto"|"answer_only"}` → `202 {message_id, run_id, warnings?: [...]}`; ответ стримится по WebSocket. Повтор с известным `client_msg_id` → `200` с уже созданным сообщением, новый run не запускается (D-08/D-10). Kill switch → `409 kill_switch_active`; бюджет → `429 budget_exceeded`; в PII-workspace маскирование CG-1 добавляет `warnings: ["cg1_masked"]` |
+| POST | `/conversations/{id}/messages` | `{client_msg_id, content, attachments?: [upload_id], mode?: "auto"|"answer_only", modality?: "text"|"voice"}` → `202 {message_id, run_id, warnings?: [...]}`; ответ стримится по WebSocket. Повтор с известным `client_msg_id` → `200` с уже созданным сообщением, новый run не запускается (D-08/D-10). Kill switch → `409 kill_switch_active`; бюджет → `429 budget_exceeded`; в PII-workspace маскирование CG-1 добавляет `warnings: ["cg1_masked"]`. `modality: "voice"` (Phase 3V) — текст надиктован; задача, созданная по такому сообщению, получает `origin = "voice"` |
 | POST | `/messages/{id}/retry` | Повторить ответ после ошибки (новый run) |
 | POST | `/runs/{run_id}/cancel` | Остановить генерацию; частичный ответ сохраняется со `status=cancelled` |
 | POST | `/messages/{id}/feedback` | `{kind: thumbs_up|thumbs_down|correction, comment?, corrected_text?}` → запись в `feedback_events` со снимком агента, провайдера, модели и роли |
@@ -157,12 +157,24 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 
 ## 11. Голос
 
+**Сделано в Phase 3V (D-24).** Распознавание и озвучка — Azure Speech (REST). Все пути требуют
+разблокированную сессию. Аудио и текст не попадают ни в журнал, ни в аудит; перед каждым вызовом
+Azure транзакция базы закрыта (урок F-10).
+
 | Метод | Путь | Описание |
 |-------|------|----------|
-| POST | `/voice/transcribe` | multipart audio, `language_hints?` → `{text, language, confidence}` |
-| POST | `/voice/speak` | `{text, language?, voice?}` → audio stream (`audio/mpeg`) |
-| GET/PUT | `/voice/settings` | Режимы, голоса, wake word вкл/выкл, порог |
-| POST | `/voice/wakeword/start` · `/stop` | Управление слушателем (требует согласия в settings) |
+| POST | `/voice/transcribe?workspace_id=…&language=auto\|ru\|uz\|en` | Тело — сырой WAV PCM 16 кГц, моно, 16 бит (`Content-Type: audio/wav`, не multipart: Starlette кладёт большой multipart во временный файл на диске). До `voice_max_bytes` (2 МБ) и `voice_max_seconds` (60 с), не короче 0,3 с. Экран всегда шлёт один язык из переключателя RU / UZ / EN у микрофона (F-11); `auto` — автоопределение среди ru-RU, uz-UZ, en-US, только для API. Вместе с записью в Azure уходят слова-подсказки (phrase list) **только выбранного языка** (F-12; при `auto` — никакие); если Azure отклонит запрос с ним (400), запрос повторяется один раз без него. → `{text, language, confidence, duration_s}`. Ничего не создаёт: текст уходит в поле ввода, отправляет владелец. Аудит `voice.transcribe` {seconds, language, confidence, hints, segments[[уверенность, секунды]…], device_id} — только числа, без текста (F-13). Из русского и узбекского текста вырезаются метки noise/unknown/pn/ame (F-13) |
+| POST | `/voice/speak?workspace_id=…` | `{message_id}` — только готовый ответ JARVIS из разговора этого workspace, иначе `404`. Текст проходит voice formatter (без разметки, до 1 500 символов). → `audio/mpeg`, `Cache-Control: no-store`. Аудит `voice.speak` {chars, language, device_id} |
+| POST | `/voice/preview` | `{language, voice}` — «Прослушать» в Настройках: фиксированная фраза выбранным голосом (голос ещё может быть не сохранён). → `audio/mpeg` |
+| GET/PUT | `/voice/settings` | `{region, languages, voices{ru,uz,en}, monthly_limit_usd, price_stt_per_hour_usd, price_tts_per_million_chars_usd, phrases{ru,uz,en}}` (`phrases` — слова-подсказки по языкам, до 100 на язык, каждое до 50 символов, F-11/F-12; PUT одного языка не трогает остальные); ответ также `key_set`, `usage{month, stt_seconds, tts_chars, cost_usd, limit_usd}`, `max_seconds`. Ключ не возвращается никогда. PUT — аудит `voice.settings` {changed} |
+| PUT / DELETE | `/voice/key` | `{value}` — ключ Azure только записывается или удаляется (SecretStore `voice.azure.api_key`), `204`. Аудит `secret.set` / `secret.delete` |
+| POST | `/voice/test` | Проверка соединения: список голосов и 1 с тишины через распознавание, на одном (первом из выбранных) языке: с несколькими языками Azure на тишине отвечает 422 «No language was identified» (V-1). → `{ok, voices?, step?, error?, latency_ms}`. Аудит `voice.test` |
+
+Общие отказы: Emergency Stop → `409 kill_switch_active` (как у чата; в плане было 423);
+workspace с `contains_client_pii` → `403 voice_disabled_for_client_data` (transcribe, speak);
+нет ключа → `409 voice_not_configured`; месячный лимит → `429 voice_limit_reached`.
+
+Wake word (`/voice/wakeword/start` · `/stop`) — позже, после Phase 6.
 
 ## 12. Навыки и обучение
 
@@ -213,3 +225,5 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 `unauthorized, locked, forbidden, pin_required, invalid_pin, invalid_launch_code, invalid_transition, permission_denied, approval_required, kill_switch_active, not_found, validation_error, workspace_required, provider_error, provider_unavailable, budget_exceeded, not_supported_on_platform, conflict, rate_limited, internal_error`.
 
 Phase 2 (D-10): `provider_not_configured` (у роли нет провайдера/модели или нет ключа), `provider_not_allowed` (провайдер не разрешён для PII-workspace), `provider_auth` (ключ отклонён), `provider_timeout`, `provider_refused` (отказ модели по содержанию — без fallback), `model_unavailable`, `fallback_declined`, `cg1_blocked`, `unsupported_attachment`, `run_not_found`.
+
+Phase 3V (D-24): `voice_not_configured` (409, нет ключа Azure), `voice_unavailable` (502), `voice_timeout` (504), `voice_auth` (502, Azure не принял ключ или регион), `voice_rate_limited` (429 от Azure), `voice_rejected` (502, Azure ответил 400), `voice_limit_reached` (429, месячный лимит JARVIS), `audio_too_long` (413), `audio_invalid` (422, не WAV 16 кГц моно или короче 0,3 с), `voice_disabled_for_client_data` (403), `nothing_to_speak` (422).

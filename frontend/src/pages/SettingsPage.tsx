@@ -17,6 +17,7 @@ import { measureScreen, type ScreenInfo } from "../lib/screen";
 import { useOffline } from "../offline/OfflineProvider";
 import { AddDeviceDialog } from "./AddDeviceDialog";
 import { OfflineSection } from "./OfflineSection";
+import { VoiceSection } from "./VoiceSection";
 
 const FALLBACK_ZONES = ["Asia/Tashkent", "Asia/Dubai", "Europe/Moscow", "Europe/Istanbul", "Europe/Berlin", "Europe/London", "UTC", "America/New_York"];
 
@@ -53,6 +54,7 @@ export default function SettingsPage() {
       <SecuritySection />
       <DevicesSection />
       <OfflineSection />
+      <VoiceSection />
       <WorkspacesSection />
     </div>
   );
