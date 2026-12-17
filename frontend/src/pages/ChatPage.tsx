@@ -19,6 +19,7 @@ import { addToDictionary, LOW_CONFIDENCE, useVoiceSettings, type DictionaryPair,
 import { fixedWords } from "../voice/learn";
 import { MicButton } from "../voice/MicButton";
 import { SpeakButton } from "../voice/SpeakButton";
+import { TalkButton } from "../voice/TalkButton";
 import { useLaptopUnreachable, useVoiceBlock } from "../voice/useVoice";
 
 export default function ChatPage() {
@@ -464,6 +465,7 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
         />
         <button type="button" className="icon-btn" aria-label={t("chat.attach")} title={t("chat.attach")} disabled={uploading} onClick={() => fileInput.current?.click()}>📎︎</button>
         <MicButton block={voiceBlock} maxSeconds={voiceSettings.data?.max_seconds ?? 60} onText={addSpeech} />
+        <TalkButton />
         <textarea
           className={`composer__input${unsure ? " composer__input--unsure" : ""}`}
           aria-label={t("chat.placeholder")}

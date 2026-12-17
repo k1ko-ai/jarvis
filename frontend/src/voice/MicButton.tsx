@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { transcribe, type Transcript, type VoiceLanguage } from "../api/voice";
+import { transcribe, type SpeechLanguage, type Transcript, type VoiceLanguage } from "../api/voice";
 import { useErrorText } from "../components/Toasts";
 import { useWorkspace } from "../workspace/WorkspaceProvider";
 import { MicrophoneError, Recorder } from "./recorder";
@@ -17,15 +17,16 @@ const WARN_BEFORE_END_S = 10;
 type State = "idle" | "recording" | "transcribing";
 
 // F-11: the language of the next phrase, chosen before recording and kept on this device.
-const LANGUAGES: VoiceLanguage[] = ["ru", "uz", "en"];
+// D-35: «Авто» first and by default; RU / UZ / EN stay as a manual fallback.
+const LANGUAGES: SpeechLanguage[] = ["auto", "ru", "uz", "en"];
 const LANGUAGE_KEY = "jarvis.voice.language";
 
-function savedLanguage(): VoiceLanguage {
+export function savedLanguage(): SpeechLanguage {
   try {
     const value = localStorage.getItem(LANGUAGE_KEY);
-    return LANGUAGES.includes(value as VoiceLanguage) ? (value as VoiceLanguage) : "ru";
+    return LANGUAGES.includes(value as SpeechLanguage) ? (value as SpeechLanguage) : "auto";
   } catch {
-    return "ru";
+    return "auto";
   }
 }
 
@@ -44,7 +45,7 @@ export function MicButton({ block, maxSeconds, onText, recorderFactory }: Props)
   const [state, setState] = useState<State>("idle");
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [language, setLanguage] = useState<VoiceLanguage>(savedLanguage);
+  const [language, setLanguage] = useState<SpeechLanguage>(savedLanguage);
   const recorder = useRef<Recorder | null>(null);
   const pressedAt = useRef(0);
   const timer = useRef<number | null>(null);
@@ -92,7 +93,9 @@ export function MicButton({ block, maxSeconds, onText, recorderFactory }: Props)
     }
     setState("transcribing");
     try {
-      onText(await transcribe(current?.id, wav, language), language);
+      const result = await transcribe(current?.id, wav, language);
+      // D-35: in «Авто» the dictionary and corrections follow the language that was found
+      onText(result, result.language ?? (language === "auto" ? "ru" : language));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -106,6 +109,9 @@ export function MicButton({ block, maxSeconds, onText, recorderFactory }: Props)
 
   const blocked = block !== null && block !== "loading";
   const disabled = blocked || block === "loading" || state === "transcribing";
+  // F-31: in a client workspace the buttons stay pressable (grey), so the iPhone can show why
+  const clientData = block === "client_data";
+  const explain = () => setError(t("voice.blocked.client_data"));
 
   const onPointerDown = () => {
     if (disabled) return;
@@ -122,6 +128,7 @@ export function MicButton({ block, maxSeconds, onText, recorderFactory }: Props)
   };
   // Keyboard (Enter, Space) fires click with detail 0: toggle there; pointer presses are handled above.
   const onClick = (event: MouseEvent) => {
+    if (clientData) return explain();
     if (disabled || event.detail !== 0) return;
     if (state === "idle") void start();
     else if (state === "recording") void stop();
@@ -147,11 +154,12 @@ export function MicButton({ block, maxSeconds, onText, recorderFactory }: Props)
         className="icon-btn mic__lang mono"
         aria-label={languageTitle}
         title={languageTitle}
-        disabled={disabled || state !== "idle"}
-        onClick={nextLanguage}
+        disabled={(disabled || state !== "idle") && !clientData}
+        aria-disabled={clientData || undefined}
+        onClick={clientData ? explain : nextLanguage}
         data-testid="mic-language"
       >
-        {language.toUpperCase()}
+        {language === "auto" ? t("voice.auto") : language.toUpperCase()}
       </button>
       <button
         type="button"
@@ -159,7 +167,8 @@ export function MicButton({ block, maxSeconds, onText, recorderFactory }: Props)
         aria-label={title}
         title={title}
         aria-pressed={state === "recording"}
-        disabled={disabled}
+        disabled={disabled && !clientData}
+        aria-disabled={clientData || undefined}
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
         onClick={onClick}

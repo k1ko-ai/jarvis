@@ -145,6 +145,15 @@ async def test_elevenlabs_guesses_the_language_when_several_are_allowed() -> Non
     assert all(name != "language_code" for name, _ in fields(wire.requests[0]))
 
 
+@pytest.mark.parametrize(
+    ("code", "language"),
+    [("rus", "ru"), ("uzb", "uz"), ("eng", "en"), ("tur", "uz"), ("kaz", "uz"), ("aze", "uz")],
+)
+def test_scribe_finds_only_ru_uz_en_and_a_neighbour_is_uzbek(code: str, language: str) -> None:
+    # D-35: only ru / uz / en are allowed; Turkish, Kazakh, Azerbaijani… are taken as Uzbek
+    assert parse_scribe({"language_code": code, "text": "SYNTHETIC", "words": []}).language == language
+
+
 def test_scribe_silence_is_empty_and_unreadable_answers_are_errors() -> None:
     empty = parse_scribe({"language_code": "eng", "text": "", "words": []})
     assert (empty.text, empty.language, empty.confidence) == ("", None, 0.0)

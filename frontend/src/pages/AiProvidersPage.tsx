@@ -11,11 +11,11 @@ import { BudgetMeter } from "../components/BudgetMeter";
 import { ConfirmDialog, Modal } from "../components/Modal";
 import { useToast } from "../components/Toasts";
 import { useFormatDate } from "../lib/format";
+import { parseMoney } from "../lib/money";
 
 const KINDS: ProviderKind[] = ["openai", "anthropic", "google", "openai_compatible"];
 const POLICIES: FallbackPolicy[] = ["ask", "auto", "never"];
 
-const parseMoney = (value: string): number | null => (value.trim() === "" ? null : Math.max(0, Number(value.replace(",", "."))));
 
 export default function AiProvidersPage() {
   const { t } = useTranslation();
@@ -137,14 +137,16 @@ function ProviderCard({ provider }: { provider: Provider }) {
         className="row"
         onSubmit={(e) => {
           e.preventDefault();
-          void act(() => providerApi.update(provider.id, { monthly_budget_usd: parseMoney(budget) }), t("app.saved"));
+          const amount = parseMoney(budget);
+          if (amount !== undefined) void act(() => providerApi.update(provider.id, { monthly_budget_usd: amount }), t("app.saved"));
         }}
       >
         <label className="field">
           <span>{t("ai.budget")}</span>
-          <input inputMode="decimal" placeholder={t("ai.noLimit")} value={budget} onChange={(e) => setBudget(e.target.value)} />
+          <input inputMode="decimal" placeholder={t("ai.noLimit")} value={budget} aria-invalid={parseMoney(budget) === undefined} onChange={(e) => setBudget(e.target.value)} />
+          {parseMoney(budget) === undefined && <span className="small warn" role="alert">{t("app.badMoney")}</span>}
         </label>
-        <button type="submit" className="btn" style={{ alignSelf: "end" }}>{t("app.save")}</button>
+        <button type="submit" className="btn" style={{ alignSelf: "end" }} disabled={parseMoney(budget) === undefined}>{t("app.save")}</button>
       </form>
       <BudgetMeter budget={provider.budget} />
       <PricingEditor provider={provider} models={priced} onSave={(pricing) => act(() => providerApi.update(provider.id, { pricing }), t("app.saved"))} />
@@ -178,13 +180,14 @@ function PricingEditor({ provider, models, onSave }: { provider: Provider; model
   const [draft, setDraft] = useState<Record<string, { in: string; out: string }> | null>(null);
   const values = draft ?? initial;
   if (models.length === 0) return null;
+  const bad = Object.values(values).some((v) => parseMoney(v.in) === undefined || parseMoney(v.out) === undefined);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const pricing: Record<string, { in_per_mtok: number; out_per_mtok: number }> = {};
     for (const [model, v] of Object.entries(values)) {
       const input = parseMoney(v.in);
       const output = parseMoney(v.out);
-      if (input !== null && output !== null) pricing[model] = { in_per_mtok: input, out_per_mtok: output };
+      if (input != null && output != null) pricing[model] = { in_per_mtok: input, out_per_mtok: output };
     }
     void onSave(pricing).then((ok) => ok && setDraft(null));
   };
@@ -198,7 +201,8 @@ function PricingEditor({ provider, models, onSave }: { provider: Provider; model
           <input aria-label={`${model} out`} inputMode="decimal" value={values[model]?.out ?? ""} onChange={(e) => setDraft({ ...values, [model]: { ...values[model], out: e.target.value } })} />
         </div>
       ))}
-      <div><button type="submit" className="btn btn--small" disabled={draft === null}>{t("app.save")}</button></div>
+      {bad && <span className="small warn" role="alert">{t("app.badMoney")}</span>}
+      <div><button type="submit" className="btn btn--small" disabled={draft === null || bad}>{t("app.save")}</button></div>
     </form>
   );
 }
@@ -217,7 +221,7 @@ function AddProviderDialog({ onClose }: { onClose(): void }) {
       await create.mutateAsync({
         id: form.id, kind: form.kind, display_name: form.display_name.trim(),
         base_url: form.kind === "openai_compatible" ? form.base_url.trim() : null,
-        api_key: form.api_key.trim() || undefined, monthly_budget_usd: parseMoney(form.budget),
+        api_key: form.api_key.trim() || undefined, monthly_budget_usd: parseMoney(form.budget) ?? null,
       });
       setForm((f) => ({ ...f, api_key: "" })); // the key leaves memory as soon as it is stored
       toast.show(t("app.saved"), "ok");
@@ -233,7 +237,7 @@ function AddProviderDialog({ onClose }: { onClose(): void }) {
       footer={
         <>
           <button type="button" className="btn btn--ghost" onClick={onClose}>{t("app.cancel")}</button>
-          <button type="submit" form="add-provider" className="btn btn--primary" disabled={!valid || create.isPending}>{t("app.create")}</button>
+          <button type="submit" form="add-provider" className="btn btn--primary" disabled={!valid || parseMoney(form.budget) === undefined || create.isPending}>{t("app.create")}</button>
         </>
       }
     >
@@ -256,7 +260,7 @@ function AddProviderDialog({ onClose }: { onClose(): void }) {
           <span>{t("ai.apiKey")}</span>
           <input type="password" autoComplete="off" spellCheck={false} value={form.api_key} onChange={(e) => set({ api_key: e.target.value })} />
         </label>
-        <label className="field"><span>{t("ai.budget")}</span><input inputMode="decimal" placeholder={t("ai.noLimit")} value={form.budget} onChange={(e) => set({ budget: e.target.value })} /></label>
+        <label className="field"><span>{t("ai.budget")}</span><input inputMode="decimal" placeholder={t("ai.noLimit")} value={form.budget} aria-invalid={parseMoney(form.budget) === undefined} onChange={(e) => set({ budget: e.target.value })} />{parseMoney(form.budget) === undefined && <span className="small warn" role="alert">{t("app.badMoney")}</span>}</label>
       </form>
     </Modal>
   );
@@ -395,7 +399,9 @@ function BudgetPanel() {
         className="row"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutateAsync(parseMoney(shown)).then(() => {
+          const amount = parseMoney(shown);
+          if (amount === undefined) return;
+          save.mutateAsync(amount).then(() => {
             setValue(null);
             toast.show(t("app.saved"), "ok");
           }, toast.error);
@@ -403,9 +409,10 @@ function BudgetPanel() {
       >
         <label className="field">
           <span>{t("ai.budgetGlobal")}</span>
-          <input inputMode="decimal" placeholder={t("ai.noLimit")} value={shown} onChange={(e) => setValue(e.target.value)} />
+          <input inputMode="decimal" placeholder={t("ai.noLimit")} value={shown} aria-invalid={parseMoney(shown) === undefined} onChange={(e) => setValue(e.target.value)} />
+          {parseMoney(shown) === undefined && <span className="small warn" role="alert">{t("app.badMoney")}</span>}
         </label>
-        <button type="submit" className="btn" style={{ alignSelf: "end" }}>{t("app.save")}</button>
+        <button type="submit" className="btn" style={{ alignSelf: "end" }} disabled={parseMoney(shown) === undefined}>{t("app.save")}</button>
       </form>
       {global && <BudgetMeter budget={global} />}
       {usage.data?.items.length ? (

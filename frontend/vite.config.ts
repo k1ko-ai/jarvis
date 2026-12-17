@@ -6,8 +6,14 @@ import react from "@vitejs/plugin-react";
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const backend = env.JARVIS_BACKEND_URL ?? "http://127.0.0.1:8000";
 
+// F-29: when the app was built, shown in Settings, so the phone can be checked for the new version
+const now = new Date();
+const two = (n: number) => String(n).padStart(2, "0");
+const build = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
+
 export default defineConfig({
   plugins: [react()],
+  define: { __BUILD__: JSON.stringify(build) },
   server: {
     port: 1420,
     strictPort: true,

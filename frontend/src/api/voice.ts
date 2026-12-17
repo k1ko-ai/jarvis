@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError, getSessionToken } from "./client";
 
 export type VoiceLanguage = "ru" | "uz" | "en";
+/** D-35: what the switch at the microphone sends; «auto» (the default) lets the service find the language. */
+export type SpeechLanguage = VoiceLanguage | "auto";
 
 /** Phase 3V-2 (D-30): recognition engines, tried in the order set per language. */
 export type VoiceEngine = "azure" | "openai" | "elevenlabs";
@@ -102,7 +104,7 @@ async function raw(path: string, init: RequestInit & { workspaceId?: string }): 
 }
 
 /** F-11: the language is chosen before recording; Azure's language guess mixed up ru, uz and en. */
-export async function transcribe(workspaceId: string | undefined, wav: Blob, language: VoiceLanguage): Promise<Transcript> {
+export async function transcribe(workspaceId: string | undefined, wav: Blob, language: SpeechLanguage): Promise<Transcript> {
   const response = await raw(`/voice/transcribe?language=${language}`, {
     method: "POST", workspaceId, body: wav, headers: { Accept: "application/json", "Content-Type": "audio/wav" },
   });

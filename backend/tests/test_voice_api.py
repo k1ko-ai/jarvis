@@ -687,6 +687,47 @@ def test_claude_corrects_the_text_and_the_original_stays(
     assert data["corrected"] is True and "Жарвис" not in json.dumps(data)
 
 
+def test_auto_lets_elevenlabs_find_the_language_and_corrects_in_it(
+    app_client: TestClient,
+    me: Device,
+    ws_id: str,
+    speech: FakeSpeechFactory,
+    stt: FakeSttFactory,
+    factory: ScriptedFactory,
+) -> None:
+    # D-35: «Авто» asks ElevenLabs Scribe to find the language; the correction and the dictionary
+    # follow the language it found
+    with_key(app_client, me)
+    with_eleven_key(app_client, me)
+    setup_fast(app_client, me)
+    app_client.post(
+        "/api/v1/voice/dictionary",
+        json={"language": "uz", "wrong": "jarvis", "right": "Jarvis"},
+        headers=me.headers,
+    )
+    stt.engines["elevenlabs"].transcript = Transcript("salom jarvis bugun qaysi sana", "uz", 0.9, 1.0)
+    factory.scripts["primary"].append(FakeTurn(text="Salom, Jarvis! Bugun qaysi sana?"))
+    body = transcribe(app_client, me, ws_id, make_wav(1), language="auto").json()
+    assert (body["engine"], body["language"], body["text"]) == (
+        "elevenlabs",
+        "uz",
+        "Salom, Jarvis! Bugun qaysi sana?",
+    )
+    assert len(stt.engines["elevenlabs"].calls[-1][1][1]) > 1  # several languages: Scribe finds it
+    assert stt.engines["elevenlabs"].phrases == ()  # no one language's hint words
+    request = factory.requests("primary")[-1]
+    assert "Uzbek" in request.system and "jarvis → Jarvis" in request.messages[0].content
+    assert speech.speech.calls == []  # Azure is only the fallback
+
+
+def test_auto_without_elevenlabs_falls_back_to_azure(
+    app_client: TestClient, me: Device, ws_id: str, speech: FakeSpeechFactory
+) -> None:
+    with_key(app_client, me)
+    assert transcribe(app_client, me, ws_id, make_wav(1), language="auto").json()["engine"] == "azure"
+    assert len(speech.speech.calls[-1][1][1]) == 3  # Azure chooses among RU, UZ and EN
+
+
 def test_an_answer_that_is_more_than_a_correction_is_thrown_away(
     app_client: TestClient, me: Device, ws_id: str, speech: FakeSpeechFactory, factory: ScriptedFactory
 ) -> None:

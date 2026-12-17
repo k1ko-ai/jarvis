@@ -28,7 +28,7 @@ from app.llm.types import ChatRequest, ToolCall  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.platform.secrets import MemorySecretStore  # noqa: E402
 from app.voice.base import Transcript  # noqa: E402
-from app.voice.fake import FakeSpeech  # noqa: E402
+from app.voice.fake import FakeRealtimeFactory, FakeSpeech, call, say  # noqa: E402
 
 
 def _script(provider_id: str):  # type: ignore[no-untyped-def]
@@ -91,6 +91,17 @@ class ScriptedSpeech(FakeSpeech):
         return _silence(5)  # long enough to press Stop while it plays
 
 
+def _talk_turns() -> list[list[dict[str, object]]]:
+    """Phase 3V-3: a scripted conversation instead of OpenAI Realtime (synthetic data only).
+    Each turn starts after half a second of the fake microphone, or after a tool's result."""
+    done = [e for e in say("", "Готово, задача создана.") if e["type"].startswith("response")]
+    return [
+        say("Привет, Jarvis", "Здравствуйте! Чем помочь?"),
+        call("create_task", {"title": "Синтетика: позвонить в банк", "priority": "high"}),
+        done,
+    ]
+
+
 def main() -> None:
     port = int(sys.argv[1])
     data_dir = Path(sys.argv[2]).resolve()
@@ -111,13 +122,14 @@ def main() -> None:
         provider_factory=fake_factory,
         speech_factory=lambda api_key, region, http=None: ScriptedSpeech(),
         stt_factory=lambda engine, api_key, http=None: ScriptedSpeech(),  # Phase 3V-2: no network
+        talk_factory=FakeRealtimeFactory(turns=_talk_turns()),  # Phase 3V-3: no OpenAI Realtime
     )
     original = app.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(7)]
+            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(8)]
             (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
             yield state
 

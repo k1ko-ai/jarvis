@@ -35,6 +35,7 @@ from app.api import (
     providers,
     secrets,
     system,
+    talk,
     tasks,
     voice,
     workspaces,
@@ -65,6 +66,7 @@ from app.services.llm_registry import ProviderFactory
 from app.voice.azure import build_speech
 from app.voice.base import SpeechFactory, SttFactory
 from app.voice.engines import build_stt
+from app.voice.talk import UpstreamFactory, connect_openai
 
 API_PREFIX = "/api/v1"
 
@@ -167,6 +169,7 @@ def create_app(
     provider_factory: ProviderFactory | None = None,
     speech_factory: SpeechFactory | None = None,
     stt_factory: SttFactory | None = None,
+    talk_factory: UpstreamFactory | None = None,
     print_launch_link: bool | None = None,
     embedder: Embedder | Literal["default"] | None = "default",
 ) -> FastAPI:
@@ -195,6 +198,7 @@ def create_app(
             provider_factory=provider_factory or build_provider,
             speech_factory=speech_factory or build_speech,
             stt_factory=stt_factory or build_stt,
+            talk_factory=talk_factory or connect_openai,
         )
         async with runtime.sessionmaker() as session:
             await settings_service.seed(session)
@@ -292,6 +296,7 @@ def create_app(
         backups,
         offline,
         voice,
+        talk,
         ws,
     ):
         api.include_router(module.router)

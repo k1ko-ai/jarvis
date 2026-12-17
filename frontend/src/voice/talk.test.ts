@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fromPcm16, NeedsTouch, TalkClient, talkAudioSession, toPcm16 } from "./talk";
+
+describe("PCM for the live conversation", () => {
+  it("turns float samples into 16-bit little-endian and back", () => {
+    const pcm = toPcm16(new Float32Array([0, 0.5, -0.5, 1, -1]));
+    expect(pcm.byteLength).toBe(10);
+    const view = new DataView(pcm);
+    expect([view.getInt16(0, true), view.getInt16(2, true), view.getInt16(6, true), view.getInt16(8, true)]).toEqual([0, 16383, 32767, -32768]);
+    const back = fromPcm16(pcm);
+    expect(back[1]).toBeCloseTo(0.5, 3);
+    expect(back[2]).toBeCloseTo(-0.5, 3);
+  });
+
+  it("clips samples outside −1…1", () => {
+    const view = new DataView(toPcm16(new Float32Array([2, -2])));
+    expect([view.getInt16(0, true), view.getInt16(2, true)]).toEqual([32767, -32768]);
+  });
+});
+
+describe("coming back to the app (F-29)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for one press when iOS never answers for the microphone without a touch", async () => {
+    vi.useFakeTimers();
+    const stop = vi.fn();
+    let give: (stream: MediaStream) => void = () => undefined;
+    vi.stubGlobal("navigator", {
+      mediaDevices: { getUserMedia: () => new Promise<MediaStream>((done) => { give = done; }) },
+    });
+    const talk = new TalkClient(() => undefined, () => undefined);
+    const started = talk.start("W1", "auto", "C1", false);
+    const failed = expect(started).rejects.toBeInstanceOf(NeedsTouch);
+    await vi.advanceTimersByTimeAsync(3000);
+    await failed;
+    give({ getTracks: () => [{ stop }] } as unknown as MediaStream); // a late answer: the mic is turned off
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stop).toHaveBeenCalled();
+  });
+});
+
+describe("the iPhone's voice session (F-29, 4th check)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks for a two-way session, so Jarvis's own voice is not heard as the owner", () => {
+    const audioSession = { type: "auto" };
+    vi.stubGlobal("navigator", { audioSession });
+    talkAudioSession();
+    expect(audioSession.type).toBe("play-and-record");
+  });
+
+  it("does nothing where there is no such setting", () => {
+    vi.stubGlobal("navigator", {});
+    expect(() => talkAudioSession()).not.toThrow();
+  });
+});
+
+describe("the first words after the microphone opens (F-29, D-48)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("says «listening» only once the microphone's first second is over", async () => {
+    vi.useFakeTimers();
+    const node = { connect: () => undefined, disconnect: () => undefined, onaudioprocess: null };
+    class FakeContext {
+      state = "running";
+      currentTime = 0;
+      sampleRate = 48000;
+      destination = {};
+      resume = () => Promise.resolve();
+      createMediaStreamSource = () => node;
+      createScriptProcessor = () => node;
+    }
+    const sockets: { onmessage: ((message: { data: string }) => void) | null }[] = [];
+    class FakeSocket {
+      static OPEN = 1;
+      readyState = 1;
+      binaryType = "";
+      onopen = null;
+      onmessage = null;
+      onclose = null;
+      send = () => undefined;
+      close = () => undefined;
+      constructor() {
+        sockets.push(this);
+      }
+    }
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [] }) } });
+    vi.stubGlobal("AudioContext", FakeContext);
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const events: string[] = [];
+    const talk = new TalkClient((event) => events.push(event.type), () => undefined);
+    await talk.start("W1", "ru");
+    sockets[0].onmessage!({ data: JSON.stringify({ type: "ready", model: "m", max_seconds: 600 }) });
+    expect(events).toEqual(["ready"]);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(events).toEqual(["ready"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(events).toEqual(["ready", "listening"]);
+  });
+});

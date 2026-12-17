@@ -118,10 +118,11 @@ async def transcribe(
         raise _api_error(exc) from None
     settings = await voice_svc.read_settings(db)
     locales = settings["languages"] if language == "auto" else [LANGUAGE_LOCALE[language]]
-    # F-12: only the chosen language's hints; none when Azure guesses the language. Only Azure
-    # can choose among several languages, so «auto» stays with Azure.
+    # F-12: only the chosen language's hints; none when the service finds the language itself.
+    # D-35: «Авто» (the default) asks ElevenLabs Scribe to find it, Azure (choosing among the
+    # configured languages) is the fallback.
     phrases = [] if language == "auto" else settings["phrases"].get(language, [])
-    order = ["azure"] if language == "auto" else settings["engines"][language]
+    order = ["elevenlabs", "azure"] if language == "auto" else settings["engines"][language]
     result, engine, fallbacks = None, None, []
     last_error: VoiceError | None = None
     for candidate in order:
@@ -153,7 +154,7 @@ async def transcribe(
     if settings["correct"] and original:
         workspace = await db.get(Workspace, workspace_id)
         if workspace is not None:
-            said = result.language or language
+            said = result.language or (language if language != "auto" else "ru")
             fixed = await correct(
                 db,
                 runtime.llm,

@@ -117,6 +117,8 @@ test("the comparison sends one phrase to every engine, the owner marks the best 
 test("a phrase in RU now goes to the engine the owner chose", async () => {
   await nav("AI-чат").click();
   await page.getByRole("button", { name: "+ Новый чат" }).first().click();
+  await expect(page.getByTestId("mic-language")).toHaveText("Авто"); // D-35: the default
+  await page.getByTestId("mic-language").click();
   await expect(page.getByTestId("mic-language")).toHaveText("RU");
   const answer = page.waitForResponse((r) => r.url().includes("/voice/transcribe?language=ru"));
   await mic().click();

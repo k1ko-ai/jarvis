@@ -81,7 +81,8 @@ def parse_scribe(body: object, hints_used: bool = False) -> Transcript:
         confidence = 1.0
     return Transcript(
         text=text,
-        language=LANGUAGE.get(str(body.get("language_code") or "")) if text else None,
+        # D-35: only ru / uz / en; a neighbour found instead (tr, kk, az…) is taken as Uzbek
+        language=LANGUAGE.get(str(body.get("language_code") or ""), "uz") if text else None,
         confidence=confidence,
         duration_s=float(body.get("audio_duration_secs") or 0.0),
         hints_used=hints_used,
