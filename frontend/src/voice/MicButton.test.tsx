@@ -109,7 +109,6 @@ describe("MicButton", () => {
 
   it.each([
     ["not_configured", "Голос не настроен: Настройки → Голос"],
-    ["client_data", "Голос выключен в пространстве с данными клиентов"],
     ["stopped", "Включена экстренная остановка"],
   ] as const)("is disabled with a reason when %s", (block, reason) => {
     const { recorder } = mount({ block });
@@ -117,6 +116,21 @@ describe("MicButton", () => {
     expect(button()).toHaveAttribute("title", reason);
     fireEvent.pointerDown(button());
     expect(recorder.start).not.toHaveBeenCalled();
+  });
+
+  it("is grey in a client workspace and says why when pressed (F-31)", () => {
+    const { recorder } = mount({ block: "client_data" });
+    const reason = "Голос выключен в клиентском пространстве (CG-1)";
+    expect(button()).toHaveAttribute("aria-disabled", "true");
+    expect(button()).toHaveAttribute("title", reason);
+    fireEvent.pointerDown(button());
+    fireEvent.click(button());
+    expect(recorder.start).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    const lang = screen.getByTestId("mic-language");
+    expect(lang).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(lang);
+    expect(lang).toHaveTextContent("Авто"); // the language does not change
   });
 
   it("explains a refused microphone", async () => {
@@ -135,7 +149,7 @@ describe("MicButton", () => {
     expect(button()).not.toBeDisabled();
   });
 
-  it("F-11: Russian by default; the language button picks the only language sent and is remembered", async () => {
+  it("D-35: «Авто» by default; the button also picks RU, UZ or EN, the only language sent, and is remembered", async () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => store.get(k) ?? null,
@@ -143,8 +157,13 @@ describe("MicButton", () => {
     });
     const { fetchMock } = mount({});
     const lang = screen.getByTestId("mic-language");
+    expect(lang).toHaveTextContent("Авто");
+    expect(lang).toHaveAttribute("aria-label", expect.stringContaining("Язык записи: автоопределение"));
+    await act(async () => fireEvent.pointerDown(button()));
+    await act(async () => fireEvent.pointerDown(button()));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/voice/transcribe?language=auto"))).toBe(true));
+    fireEvent.click(lang);
     expect(lang).toHaveTextContent("RU");
-    expect(lang).toHaveAttribute("aria-label", expect.stringContaining("Язык записи: русский"));
     fireEvent.click(lang);
     expect(lang).toHaveTextContent("UZ");
     expect(localStorage.getItem("jarvis.voice.language")).toBe("uz");
@@ -154,8 +173,8 @@ describe("MicButton", () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/voice/transcribe?language=uz"))).toBe(true));
     fireEvent.click(lang);
     fireEvent.click(lang);
-    expect(lang).toHaveTextContent("RU");
-    expect(store.get("jarvis.voice.language")).toBe("ru");
+    expect(lang).toHaveTextContent("Авто");
+    expect(store.get("jarvis.voice.language")).toBe("auto");
     cleanup();
     store.set("jarvis.voice.language", "en");
     mount({});

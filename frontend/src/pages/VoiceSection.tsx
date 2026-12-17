@@ -12,6 +12,7 @@ import {
 } from "../api/voice";
 import { VoiceCompare } from "./VoiceCompare";
 import { ApiError } from "../api/client";
+import { MoneyInput } from "../components/MoneyInput";
 import { useErrorText, useToast } from "../components/Toasts";
 import { player } from "../voice/player";
 
@@ -69,6 +70,7 @@ export function VoiceSection() {
   // The form shows the saved settings until the owner edits a field.
   const [draft, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bad, setBad] = useState<Record<string, boolean>>({}); // amounts that are not numbers (F-30)
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<VoiceTestResult | null>(null);
 
@@ -181,29 +183,29 @@ export function VoiceSection() {
         </label>
         <label className="field">
           <span>{t("voice.limit")}</span>
-          <input type="number" min={0} max={1000} step={0.5} value={form.monthly_limit_usd} onChange={(e) => setForm({ ...form, monthly_limit_usd: Number(e.target.value) })} />
+          <MoneyInput value={form.monthly_limit_usd} max={1000} onChange={(v) => setForm({ ...form, monthly_limit_usd: v })} onInvalid={(no) => setBad((was) => ({ ...was, monthly_limit_usd: no }))} testId="voice-monthly-limit-usd" />
         </label>
         <details>
           <summary className="small">{t("voice.prices")}</summary>
           <label className="field">
             <span>{t("voice.priceStt")}</span>
-            <input type="number" min={0} max={1000} step={0.01} value={form.price_stt_per_hour_usd} onChange={(e) => setForm({ ...form, price_stt_per_hour_usd: Number(e.target.value) })} />
+            <MoneyInput value={form.price_stt_per_hour_usd} max={1000} onChange={(v) => setForm({ ...form, price_stt_per_hour_usd: v })} onInvalid={(no) => setBad((was) => ({ ...was, price_stt_per_hour_usd: no }))} testId="voice-price-stt-per-hour-usd" />
           </label>
           <label className="field">
             <span>{t("voice.priceTts")}</span>
-            <input type="number" min={0} max={1000} step={0.5} value={form.price_tts_per_million_chars_usd} onChange={(e) => setForm({ ...form, price_tts_per_million_chars_usd: Number(e.target.value) })} />
+            <MoneyInput value={form.price_tts_per_million_chars_usd} max={1000} onChange={(v) => setForm({ ...form, price_tts_per_million_chars_usd: v })} onInvalid={(no) => setBad((was) => ({ ...was, price_tts_per_million_chars_usd: no }))} testId="voice-price-tts-per-million-chars-usd" />
           </label>
           <label className="field">
             <span>{t("voice.priceOpenai")}</span>
-            <input type="number" min={0} max={1000} step={0.01} value={form.price_openai_per_hour_usd} onChange={(e) => setForm({ ...form, price_openai_per_hour_usd: Number(e.target.value) })} />
+            <MoneyInput value={form.price_openai_per_hour_usd} max={1000} onChange={(v) => setForm({ ...form, price_openai_per_hour_usd: v })} onInvalid={(no) => setBad((was) => ({ ...was, price_openai_per_hour_usd: no }))} testId="voice-price-openai-per-hour-usd" />
           </label>
           <label className="field">
             <span>{t("voice.priceElevenlabs")}</span>
-            <input type="number" min={0} max={1000} step={0.01} value={form.price_elevenlabs_per_hour_usd} onChange={(e) => setForm({ ...form, price_elevenlabs_per_hour_usd: Number(e.target.value) })} />
+            <MoneyInput value={form.price_elevenlabs_per_hour_usd} max={1000} onChange={(v) => setForm({ ...form, price_elevenlabs_per_hour_usd: v })} onInvalid={(no) => setBad((was) => ({ ...was, price_elevenlabs_per_hour_usd: no }))} testId="voice-price-elevenlabs-per-hour-usd" />
           </label>
         </details>
         <div className="row">
-          <button type="submit" className="btn btn--primary" disabled={busy}>{t("app.save")}</button>
+          <button type="submit" className="btn btn--primary" disabled={busy || Object.values(bad).some(Boolean)}>{t("app.save")}</button>
         </div>
       </form>
 

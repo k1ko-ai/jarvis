@@ -21,6 +21,7 @@ from app.services.llm_registry import LLMRegistry, ProviderFactory
 from app.voice.azure import build_speech
 from app.voice.base import SpeechFactory, SttFactory
 from app.voice.engines import build_stt
+from app.voice.talk import Paused, TalkSession, UpstreamFactory, connect_openai
 from app.ws.hub import Hub
 
 PAIRING_CODE_TTL_S = 300  # "Add device": 5 minutes, single use (SECURITY_ARCHITECTURE §2a)
@@ -36,6 +37,11 @@ class Runtime:
     provider_factory: ProviderFactory = build_provider
     speech_factory: SpeechFactory = build_speech  # Phase 3V: tests pass a fake
     stt_factory: SttFactory = build_stt  # Phase 3V-2: OpenAI and ElevenLabs recognisers
+    talk_factory: UpstreamFactory = connect_openai  # Phase 3V-3: OpenAI Realtime; tests pass a fake
+    # F-29: conversations paused by leaving the app, by conversation id (memory only, 30 minutes)
+    talk_paused: dict[str, Paused] = field(default_factory=dict)
+    # F-29 (5th check): conversations still open, and an event set once each has finished (and paused)
+    talk_live: dict[int, tuple[TalkSession, asyncio.Event]] = field(default_factory=dict)
     launch_codes: LaunchCodes = field(init=False)
     pairing_codes: PairingCodes = field(init=False)
     sessions: SessionStore = field(init=False)

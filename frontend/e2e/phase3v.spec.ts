@@ -122,12 +122,17 @@ test("an unsure phrase is highlighted until the owner edits it", async () => {
   expect(messagePosts).toHaveLength(1);
 });
 
-test("F-11: the phrase is recognised in the chosen language (RU by default) and replaces the field", async () => {
+test("F-11/D-35: «Авто» by default, or the chosen language; the phrase replaces the field", async () => {
+  await expect(page.getByTestId("mic-language")).toHaveText("Авто");
+  const auto = page.waitForRequest((r) => r.url().includes("/voice/transcribe?language=auto"));
+  await sayFor(1500);
+  await auto;
+  await expect(composer()).toHaveValue("Создай задачу: проверить голосовой ввод");
+  await page.getByTestId("mic-language").click();
   await expect(page.getByTestId("mic-language")).toHaveText("RU");
   const ru = page.waitForRequest((r) => r.url().includes("/voice/transcribe?language=ru"));
   await sayFor(1500);
   await ru;
-  await expect(composer()).toHaveValue("Создай задачу: проверить голосовой ввод");
   await page.getByTestId("mic-language").click();
   await expect(page.getByTestId("mic-language")).toHaveText("UZ");
   const uz = page.waitForRequest((r) => r.url().includes("/voice/transcribe?language=uz"));
@@ -135,8 +140,9 @@ test("F-11: the phrase is recognised in the chosen language (RU by default) and 
   await uz;
   await expect(composer()).toHaveValue("Синтетика: неуверенная фраза"); // not glued to the first phrase
   await page.getByTestId("mic-language").click();
+  await expect(page.getByTestId("mic-language")).toHaveText("EN");
   await page.getByTestId("mic-language").click();
-  await expect(page.getByTestId("mic-language")).toHaveText("RU");
+  await expect(page.getByTestId("mic-language")).toHaveText("Авто");
   await composer().fill("");
   expect(messagePosts).toHaveLength(1);
 });

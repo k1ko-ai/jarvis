@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     # (16 kHz mono 16-bit WAV = 32 000 bytes a second, plus the header).
     voice_max_seconds: int = Field(default=60, ge=1, le=600)
     voice_max_bytes: int = Field(default=2_000_000, ge=1000)
+    # Phase 3V-3 live conversation (D-32): the longest conversation, and the silence that ends it
+    talk_max_seconds: float = Field(default=600, gt=0, le=3600)
+    talk_silence_seconds: float = Field(default=30, gt=0, le=600)
 
     @field_validator("allowed_origins", "allowed_hosts", mode="before")
     @classmethod

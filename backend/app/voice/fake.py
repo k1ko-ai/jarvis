@@ -66,3 +66,118 @@ class FakeSttFactory:
     def __call__(self, engine: str, api_key: str, http: httpx2.AsyncClient | None = None) -> FakeSpeech:
         self.built.append((engine, api_key))
         return self.engines[engine]
+
+
+# ---------------------------------------------------------------- Phase 3V-3: OpenAI Realtime
+
+FAKE_PCM = b"\x10\x00\x20\x00" * 600  # 0.05 s of 24 kHz 16-bit audio: the «answer»
+USAGE = {
+    "input_tokens": 120,
+    "output_tokens": 60,
+    "input_token_details": {"audio_tokens": 100, "text_tokens": 20, "cached_tokens": 0},
+    "output_token_details": {"audio_tokens": 50, "text_tokens": 10},
+}
+
+
+def say(heard: str, answer: str, usage: dict[str, object] | None = None) -> list[dict[str, object]]:
+    """One spoken turn as OpenAI sends it: the owner's words, then the answer's audio and text."""
+    import base64
+
+    return [
+        {"type": "input_audio_buffer.speech_started", "item_id": "item_in"},
+        {"type": "conversation.item.input_audio_transcription.completed", "item_id": "item_in",
+         "transcript": heard},
+        {"type": "response.created", "response": {"id": "resp"}},
+        {"type": "response.output_audio.delta", "delta": base64.b64encode(FAKE_PCM).decode("ascii")},
+        {"type": "response.output_audio_transcript.done", "transcript": answer},
+        {"type": "response.done", "response": {"status": "completed", "usage": usage or USAGE}},
+    ]  # fmt: skip
+
+
+def call(name: str, arguments: dict[str, object], call_id: str = "call_1") -> list[dict[str, object]]:
+    """A turn in which the model calls a tool instead of speaking."""
+    import json
+
+    return [
+        {"type": "response.created", "response": {"id": "resp_tool"}},
+        {"type": "response.function_call_arguments.done", "call_id": call_id, "name": name,
+         "arguments": json.dumps(arguments, ensure_ascii=False)},
+        {"type": "response.done", "response": {"status": "completed", "usage": USAGE}},
+    ]  # fmt: skip
+
+
+@dataclass
+class FakeRealtime:
+    """Plays ``turns`` one by one: the next turn starts after ``turn_bytes`` of the owner's audio,
+    or right after a tool result (``response.create``). Records every event the laptop sends."""
+
+    turns: list[list[dict[str, object]]]
+    turn_bytes: int = 24_000  # half a second of 24 kHz 16-bit audio
+    sent: list[dict[str, object]] = field(default_factory=list)
+    closed: bool = False
+    _heard: int = 0
+    _awaiting_tool: bool = False  # like the real model: no new turn until the tool's result
+    _queue: object = None
+
+    def __post_init__(self) -> None:
+        import asyncio
+
+        self._queue = asyncio.Queue()
+
+    def _next_turn(self) -> None:
+        import asyncio
+
+        assert isinstance(self._queue, asyncio.Queue)
+        if self.turns:
+            turn = self.turns.pop(0)
+            self._awaiting_tool = any(e.get("type") == "response.function_call_arguments.done" for e in turn)
+            for event in turn:
+                self._queue.put_nowait(event)
+
+    async def send(self, event: dict[str, object]) -> None:
+        import base64
+
+        self.sent.append(event)
+        if event.get("type") == "input_audio_buffer.append":
+            self._heard += len(base64.b64decode(str(event["audio"])))
+            if self._heard >= self.turn_bytes and not self._awaiting_tool:
+                self._heard = 0
+                self._next_turn()
+        elif event.get("type") == "response.create" and self._awaiting_tool:
+            self._next_turn()  # the answer after a tool's result; other answers are part of a turn
+
+    async def recv(self) -> dict[str, object] | None:
+        import asyncio
+
+        assert isinstance(self._queue, asyncio.Queue)
+        while not self.closed:
+            event = await self._queue.get()
+            if isinstance(event, dict) and event.get("type") == "_delay":  # a test's pause between events
+                await asyncio.sleep(float(str(event["seconds"])))
+                continue
+            return event if isinstance(event, dict) else None
+        return None
+
+    async def close(self) -> None:
+        import asyncio
+
+        self.closed = True
+        assert isinstance(self._queue, asyncio.Queue)
+        self._queue.put_nowait(None)
+
+
+@dataclass
+class FakeRealtimeFactory:
+    """Stands in for ``connect_openai``: tests set ``turns`` (and ``error``) before talking."""
+
+    turns: list[list[dict[str, object]]] = field(default_factory=list)
+    error: VoiceError | None = None
+    built: list[tuple[str, str]] = field(default_factory=list)  # (key, model)
+    last: FakeRealtime | None = None
+
+    async def __call__(self, api_key: str, model: str) -> FakeRealtime:
+        self.built.append((api_key, model))
+        if self.error:
+            raise self.error
+        self.last = FakeRealtime([list(turn) for turn in self.turns])
+        return self.last

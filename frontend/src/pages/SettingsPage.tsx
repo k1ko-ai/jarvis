@@ -17,6 +17,7 @@ import { measureScreen, type ScreenInfo } from "../lib/screen";
 import { useOffline } from "../offline/OfflineProvider";
 import { AddDeviceDialog } from "./AddDeviceDialog";
 import { OfflineSection } from "./OfflineSection";
+import { TalkSection } from "./TalkSection";
 import { VoiceSection } from "./VoiceSection";
 
 const FALLBACK_ZONES = ["Asia/Tashkent", "Asia/Dubai", "Europe/Moscow", "Europe/Istanbul", "Europe/Berlin", "Europe/London", "UTC", "America/New_York"];
@@ -35,6 +36,7 @@ export default function SettingsPage() {
   return (
     <div className="page">
       <h1 className="page__title">{t("settings.title")}</h1>
+      <p className="small muted" data-testid="build">{t("settings.build", { build: __BUILD__ })}</p>
       <section className="panel">
         <div className="page__head">
           <h2>{t("ai.title")}</h2>
@@ -55,6 +57,7 @@ export default function SettingsPage() {
       <DevicesSection />
       <OfflineSection />
       <VoiceSection />
+      <TalkSection />
       <WorkspacesSection />
     </div>
   );

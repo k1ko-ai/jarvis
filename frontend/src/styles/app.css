@@ -40,6 +40,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border: 1px solid transparent; background: transparent; border-radius: 10px; cursor: pointer; font-size: 18px; color: var(--muted);
 }
 .icon-btn:hover { color: var(--text); border-color: var(--line); }
+/* F-31: a voice button that cannot be used looks grey (CG-1 ones still answer a press with the reason) */
+.icon-btn:disabled, .icon-btn[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
 
 /* 16 px at least: iOS zooms the page in when a field with smaller text gets focus (F-7). */
 input, select, textarea {
@@ -344,3 +346,11 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .link-btn { min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
 .field--inline { min-width: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Phase 3V-3: live conversation */
+.talk-log { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; }
+.talk-line { overflow-wrap: anywhere; }
+.talk-line--assistant { color: var(--accent); }
+.talk-continue { width: 100%; min-height: 40vh; font-size: 1.6rem; }
+.talk-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ok, #2e7d32); vertical-align: middle; }
+.talk-dot--speaking { background: var(--accent); animation: mic-pulse 1.2s ease-in-out infinite; }
