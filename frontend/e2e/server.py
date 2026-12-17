@@ -129,7 +129,7 @@ def main() -> None:
     @asynccontextmanager
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(8)]
+            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(9)]
             (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
             yield state
 
