@@ -580,11 +580,42 @@ UNPLAYED_MIN_S = 0.3  # less than this still queued on the phone: the answer cou
 
 CONTINUE_CUT = (
     "\nYour last answer broke off (the connection was lost or a noise stopped it); "
-    "the owner already heard it up to the words «{tail}». Do not say any of the earlier words again, "
-    "do not start from the beginning, do not repeat «{tail}» itself and do not add any preface or "
-    "remark about continuing: your first words must be the words that come right after «{tail}»; "
-    "then finish."
+    "the owner already heard it up to the words «{tail}». Go on from the very next word, as if "
+    "nothing had happened: if «{tail}» ends in the middle of a sentence, finish that same sentence "
+    "(your reply may begin in the middle of a sentence, in lower case). Never say «{tail}» or any "
+    "earlier words again and never start the sentence over. Say nothing about continuing: no "
+    "«продолжаю», «продолжение», «итак», «so», «davom etaman» or similar. Then finish."
 )
+# 3V-3 polish: what the model still said before the real continuation, removed from the text
+PREFACE = re.compile(
+    r"^\s*(?:(?:итак|хорошо|ладно|так|okay|ok|so|alright|xo['ʻ’]?p|mayli)[\s,.!…—-]+)?"
+    r"(?:продолжа\w*|продолжени\w*|продолжим|продолжу|continu(?:e|es|ing|ed)\b|davom(?:\s+et\w*)?)"
+    r"(?:\s+(?:истори\w*|рассказ\w*|ответ\w*|the\s+story|hikoya\w*))?"
+    r"[\s:.,!…—-]+",
+    re.IGNORECASE,
+)
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in (re.sub(r"[^\w-]", "", word).lower() for word in text.split()) if w]
+
+
+def clean_continuation(text: str, tail: str) -> str:
+    """The words a continuation really adds: without a «продолжаю…» preface and without the
+    already heard «{tail}» said again at its start (3V-3, owner's notes). Audio cannot be cut, the
+    chat and the panel show the clean text."""
+    text = PREFACE.sub("", text, count=1).strip()
+    heard = _words(tail)
+    words = text.split()
+    said = [re.sub(r"[^\w-]", "", w).lower() for w in words]
+    for size in range(min(len(heard), len(said)), 0, -1):
+        if size < 2 and len(heard) > 1:
+            break  # one shared word is too little to be sure it is a repeat
+        if said[:size] == heard[-size:]:
+            words = words[size:]
+            break
+    clean = " ".join(words).lstrip(" ,.;:—-…")
+    return clean or text
 
 
 @dataclass
@@ -660,6 +691,7 @@ class TalkSession:
     _spoken_id: str | None = None  # its message in the chat
     _broken: str = ""  # F-29 (3rd check): an answer stopped by a «barge-in» that may turn out to be noise
     _last_cut: str = ""  # F-29 (5th check): the last answer that broke off, for «продолжи»
+    _tail: str = ""  # the heard end of an answer being continued: cleaned off the continuation
     _going_on: bool = False  # the answer being given finishes a broken-off one
     _transcribing: bool = False  # the owner stopped speaking; the words are not written down yet
     _speech_at: float | None = None  # the owner began speaking and no words have come out yet
@@ -806,7 +838,7 @@ class TalkSession:
                 await self._reply()  # not understood: still answer, in the last language
         elif kind == "response.output_audio_transcript.done":
             self._partial = ""
-            text = str(event.get("transcript") or "").strip()
+            text = self._continued(str(event.get("transcript") or "").strip())
             self._spoken_id = await self._said("assistant", text)
             self._spoken_text = text if self._spoken_id else ""
         elif kind == "response.function_call_arguments.done":
@@ -825,7 +857,7 @@ class TalkSession:
                 log.info("talk_answer_stopped", status=status, reason=str(reason or ""))
             if status == "cancelled":  # stopped by a barge-in: kept until we know it was speech
                 if self._partial.strip() and not self._spoken_text:
-                    self._spoken_text = self._partial.strip()
+                    self._spoken_text = self._continued(self._partial.strip())
                     self._spoken_id = await self._said("assistant", self._spoken_text + " …")
                 self._broken = self._spoken_text
             if status == "completed" and self._going_on:
@@ -833,6 +865,7 @@ class TalkSession:
             elif status in ("cancelled", "incomplete") and (self._spoken_text or self._partial).strip():
                 self._last_cut = (self._spoken_text or self._partial).strip()  # «продолжи» goes on from here
             self._going_on = False
+            self._tail = ""
             self._partial = ""
             usage = response.get("usage")
             await self._bill(cost_of(usage, self.settings["model"]) if isinstance(usage, dict) else 0.0)
@@ -952,7 +985,8 @@ class TalkSession:
             self._last_role = "assistant"
             self._last_cut = paused.cut
             self._going_on = True
-            tail = " ".join(paused.cut.split()[-6:])
+            tail = " ".join(paused.cut.removesuffix(" …").split()[-6:])
+            self._tail = tail
             await self._reply(CONTINUE_CUT.format(tail=tail))
             then = "finish_answer"
         elif paused.unanswered and has_question:
@@ -980,8 +1014,13 @@ class TalkSession:
         self._broken = ""
         self._last_cut = answer
         self._going_on = True
+        self._tail = tail
         log.info("talk_go_on")
         await self._reply(CONTINUE_CUT.format(tail=tail))
+
+    def _continued(self, text: str) -> str:
+        """A continuation's text without its preface and the repeated tail (3V-3 polish)."""
+        return clean_continuation(text, self._tail) if self._going_on and self._tail and text else text
 
     async def _reply(self, extra: str = "") -> None:
         """Ask for an answer in the language of the owner's last phrase (F-21)."""

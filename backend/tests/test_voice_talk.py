@@ -1287,3 +1287,72 @@ def test_cost_counts_cached_and_text_tokens() -> None:
 )
 def test_handshake_refusals_name_the_real_reason(status: int, body: dict[str, Any], code: str) -> None:
     assert talk_svc.handshake_error(status, json.dumps(body).encode()).code == code
+
+
+@pytest.mark.parametrize(
+    ("said", "tail", "clean"),
+    [
+        # the owner's notes after 3V-3: a preface word, and the heard end said again
+        ("Продолжение: пело песню про волны и ветер.", "Море шумело и пело песню про", "волны и ветер."),
+        ("Продолжаю. Я всегда готов помочь, если нужно.", "и я всегда готов", "помочь, если нужно."),
+        (
+            "Итак, продолжим историю — смотритель зажёг огонь.",
+            "старый смотритель маяка",
+            "смотритель зажёг огонь.",
+        ),
+        ("So, continuing: the keeper lit the lamp.", "the old lighthouse", "the keeper lit the lamp."),
+        (
+            "Davom etaman. Dengiz to'lqinlari kuchaydi.",
+            "dengiz shovqin qildi",
+            "Dengiz to'lqinlari kuchaydi.",
+        ),
+        ("волны и ветер.", "песню про", "волны и ветер."),  # already clean
+        ("про волны и ветер.", "пело песню про", "про волны и ветер."),  # one shared word is not a repeat
+        ("Продолжение тянется по мне", "песню про", "тянется по мне"),
+    ],
+)
+def test_a_continuation_is_shown_without_a_preface_or_the_repeated_end(
+    said: str, tail: str, clean: str
+) -> None:
+    assert talk_svc.clean_continuation(said, tail) == clean
+
+
+@pytest.mark.usefixtures("openai")
+def test_go_on_saves_only_the_new_words(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    story = [
+        *heard("Расскажи про море."),
+        {"type": "response.created", "response": {"id": "resp_sea"}},
+        {"type": "response.output_audio.delta", "delta": base64.b64encode(FAKE_PCM).decode("ascii")},
+        {"type": "input_audio_buffer.speech_started"},
+        {"type": "response.output_audio_transcript.done", "transcript": "Море шумело и пело песню про"},
+        {
+            "type": "response.done",
+            "response": {"status": "cancelled", "status_details": {"reason": "turn_detected"}},
+        },
+        *heard("Стоп.")[1:],
+        *heard("Продолжи."),
+    ]
+    going_on = [
+        {"type": "response.created", "response": {"id": "resp_more"}},
+        {"type": "response.output_audio.delta", "delta": base64.b64encode(FAKE_PCM).decode("ascii")},
+        {
+            "type": "response.output_audio_transcript.done",
+            "transcript": "Продолжаю. Пело песню про волны и ветер.",
+        },
+        {"type": "response.done", "response": {"status": "completed", "usage": USAGE}},
+    ]
+    realtime.turns = [story, going_on]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    asked = asked_for(realtime, 3)
+    assert "Say nothing about continuing" in asked[-1]
+    ws.send_bytes(HALF_SECOND)
+    seen = events(ws, "usage")[0] + events(ws, "usage")[0]  # the stopped answer, then the continuation
+    assert {"type": "assistant", "text": "волны и ветер."} in seen
+    ws.send_json({"type": "end"})
+    end, _ = events(ws, "end")
+    said = chat(app_client, me, ws_id, str(end[-1]["conversation_id"]))
+    assert said[-1] == ("assistant", "волны и ветер.")
