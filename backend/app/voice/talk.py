@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import new_id, now_iso, parse_iso
 from app.db.models import Conversation, Message, Task
 from app.services.settings import get_value, set_value
+from app.services.usage import openai_over_budget
 from app.voice.base import NO_CREDIT, VoiceError
 
 log = structlog.get_logger("jarvis.voice.talk")
@@ -1049,6 +1050,7 @@ class TalkSession:
         async with self.sessions() as db:
             usage = await add_usage(db, usd=usd)
             await db.commit()
+            over_budget = await openai_over_budget(db)  # F-35: the AI budget counts the conversation
         await self.client.send_json(
             {
                 "type": "usage",
@@ -1059,6 +1061,8 @@ class TalkSession:
         )
         if usage.usd >= self.limits.month_limit_usd:
             self.finish("limit")
+        elif over_budget:
+            self.finish("budget")
 
     def _transcription_since_last(self) -> float:
         fresh = self._audio_bytes - self._billed_bytes

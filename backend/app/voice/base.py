@@ -56,6 +56,7 @@ ENGINE_NAMES = {"azure": "Azure Speech", "openai": "OpenAI", "elevenlabs": "Elev
 FALLBACK_CODES = frozenset(
     {
         "voice_unavailable",
+        "budget_exceeded",  # F-35: OpenAI's share of the AI budget is spent: another service listens
         "voice_timeout",
         "voice_auth",
         "voice_permission",

@@ -58,7 +58,7 @@ describe("JARVIS map (D-51)", () => {
     expect(card).toHaveTextContent("Живой разговор");
     expect(card).toHaveTextContent("Ключ задан, работает.");
     const limits = within(screen.getByTestId("map-limits"));
-    expect(limits.getByText("Бюджет этого провайдера")).toBeInTheDocument();
+    expect(limits.getByText("Бюджет этого провайдера (чат, живой разговор и распознавание)")).toBeInTheDocument();
     expect(limits.getByText("Лимит живого разговора")).toBeInTheDocument();
     expect(limits.getByText(/\$0\.92 \/ \$10\.00/)).toBeInTheDocument();
     expect(screen.getByTestId("map-flows")).toHaveTextContent("← JARVIS: текст запроса и часть разговора");

@@ -296,6 +296,13 @@ async def check_limit(
     engine: str = "azure",
 ) -> None:
     """Refuse a call that would take this month past the limit (B7)."""
+    if engine == "openai":
+        from app.services.usage import openai_over_budget
+
+        if await openai_over_budget(session):  # F-35: OpenAI recognition is part of the AI budget
+            raise VoiceError(
+                "budget_exceeded", "Monthly AI budget reached; raise it in Settings → AI Providers", 429
+            )
     planned = _plus(await read_usage(session), engine, stt_seconds, tts_chars, 0.0)
     if planned.cost(prices) > float(prices["monthly_limit_usd"]):
         raise VoiceError(

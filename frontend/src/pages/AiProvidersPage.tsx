@@ -414,6 +414,7 @@ function BudgetPanel() {
         </label>
         <button type="submit" className="btn" style={{ alignSelf: "end" }} disabled={parseMoney(shown) === undefined}>{t("app.save")}</button>
       </form>
+      <p className="small muted">{t("ai.spentIncludes")}</p>
       {global && <BudgetMeter budget={global} />}
       {usage.data?.items.length ? (
         <dl className="kv">
