@@ -339,6 +339,10 @@ test("Phase 2 entry points open AI providers (no provider yet)", async () => {
   await go("Настройки", "Настройки");
   await cov.click(page.getByRole("link", { name: "Резервные копии →" }));
   await expect(heading()).toHaveText("Резервные копии");
+  // D-52: the map of JARVIS has its own screen under Settings (checked in phasemap.spec.ts)
+  await go("Настройки", "Настройки");
+  await cov.click(page.getByRole("link", { name: "Открыть карту →" }));
+  await expect(heading()).toHaveText("Карта JARVIS");
 });
 
 test("Settings: offline mode asks for the PIN; «Выйти и стереть данные» asks first", async () => {

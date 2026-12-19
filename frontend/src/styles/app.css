@@ -354,3 +354,19 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .talk-continue { width: 100%; min-height: 40vh; font-size: 1.6rem; }
 .talk-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ok, #2e7d32); vertical-align: middle; }
 .talk-dot--speaking { background: var(--accent); animation: mic-pulse 1.2s ease-in-out infinite; }
+
+/* «Карта JARVIS» (D-51): an SVG that scales to the screen; parts are buttons */
+.map { width: 100%; max-width: 720px; height: auto; display: block; margin: 8px auto 0; font-family: var(--font); }
+.map__lane { fill: var(--bg-1); stroke: var(--line); }
+.map__lane--cloud { fill: var(--bg-2); }
+.map__lane-title { fill: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.map__edge { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.map__edge--on { stroke: var(--accent); stroke-width: 2.5; }
+.map__node { cursor: pointer; outline: none; }
+.map__node rect { fill: var(--bg-0); stroke: var(--line); stroke-width: 1.2; transition: stroke var(--speed), fill var(--speed); }
+.map__node text { fill: var(--text); font-size: 11px; pointer-events: none; }
+.map__node--near rect { stroke: var(--accent-dim); }
+.map__node--selected rect { fill: var(--navy); stroke: var(--accent); stroke-width: 2; }
+.map__node:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+.map__dot { fill: var(--warn); }
+.map__list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }

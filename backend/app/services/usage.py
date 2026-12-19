@@ -136,21 +136,51 @@ class Budget:
         }
 
 
+async def openai_outside_chat(session: AsyncSession) -> tuple[str | None, float]:
+    """F-35: OpenAI spending this month that has no ``llm_usage`` row — the live conversation and
+    OpenAI speech recognition — and the provider whose key they use. It counts in that provider's
+    budget and in the global one."""
+    from app.voice import service as voice_svc
+    from app.voice import talk as talk_svc
+
+    provider = await voice_svc.openai_provider(session)
+    talk = (await talk_svc.read_usage(session)).usd
+    voice = await voice_svc.read_usage(session)
+    prices = await voice_svc.read_settings(session)
+    stt = voice.seconds("openai") / 3600 * float(prices[voice_svc.PRICE_KEYS["openai"]])
+    return (provider.id if provider else None), talk + stt
+
+
 async def budgets(session: AsyncSession, provider: Provider | None) -> list[Budget]:
     since = await month_start_utc(session)
     global_limit = await get_value(session, GLOBAL_BUDGET_KEY)
+    voice_provider, voice_usd = await openai_outside_chat(session)
     result = [
         Budget(
             "global",
             float(global_limit) if global_limit is not None else None,
-            await spent_since(session, since),
+            await spent_since(session, since) + voice_usd,
         )
     ]
     if provider is not None:
+        extra = voice_usd if provider.id == voice_provider else 0.0
         result.append(
-            Budget(provider.id, provider.monthly_budget_usd, await spent_since(session, since, provider.id))
+            Budget(
+                provider.id,
+                provider.monthly_budget_usd,
+                await spent_since(session, since, provider.id) + extra,
+            )
         )
     return result
+
+
+async def openai_over_budget(session: AsyncSession) -> bool:
+    """F-35: the global AI budget or the budget of the OpenAI provider used for voice is spent:
+    the live conversation and OpenAI recognition stop, like chat requests."""
+    from app.voice import service as voice_svc
+
+    provider = await voice_svc.openai_provider(session)
+    return any(b.state == "exceeded" for b in await budgets(session, provider))
 
 
 async def ensure_within_budget(session: AsyncSession, provider: Provider) -> list[Budget]:
