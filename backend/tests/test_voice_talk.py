@@ -1463,7 +1463,9 @@ def test_long_speech_over_jarvis_stops_him_at_once(
     ws.receive_json()
     ws.send_bytes(HALF_SECOND)
     seen, audio = events(ws, "usage")
-    assert seen[-2]["type"] == "assistant" and "interrupt" in [e["type"] for e in seen]
+    kinds = [e["type"] for e in seen]
+    assert "interrupt" in kinds and "assistant" in kinds
+    assert "trim" in kinds  # F-36: the chat keeps only what was played before the stop
     assert len(audio) == len(LONG_ANSWER)  # the audio after the stop never reached the phone
     assert sent(realtime, "response.cancel") == [{"type": "response.cancel"}]
     asked = asked_for(realtime, 2)
@@ -1565,3 +1567,39 @@ def test_only_when_called_jarvis_answers_only_phrases_with_his_name(
 )  # fmt: skip
 def test_is_called(heard_words: str, called: bool) -> None:
     assert talk_svc.is_called(heard_words) is called
+
+
+@pytest.mark.usefixtures("openai")
+def test_stopped_while_playing_keeps_the_heard_words_and_goes_on_from_them(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    # F-36, the owner's case (2026-12-19): the whole story had come from OpenAI, «Stop» came while the
+    # phone was still playing it, and «Продолжай» went on from its end: the middle was never heard
+    story = "Он шёл без карты и без спешки, слушал улицу и себя, и путь стал разговором с миром."
+    turn = [
+        *heard("Расскажи историю."),
+        {"type": "response.created", "response": {"id": "resp_story"}},
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},  # 3 s on the phone
+        {"type": "response.output_audio_transcript.done", "transcript": story},
+        {"type": "response.done", "response": {"status": "completed", "usage": USAGE}},
+        {"type": "_delay", "seconds": 1.5},  # half of it heard
+        *other("Stop.", "item_stop"),
+        *heard("Продолжай."),
+    ]
+    realtime.turns = [turn]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    asked = asked_for(realtime, 3)
+    seen: list[dict[str, Any]] = []
+    while not any(e == {"type": "user", "text": "Stop."} for e in seen):
+        seen += events(ws, "user")[0]
+    trim = next(e for e in seen if e["type"] == "trim")
+    kept = str(trim["text"]).removesuffix(" …")
+    assert kept and story.startswith(kept) and len(kept) < len(story) - 10  # only the heard part
+    tail = " ".join(kept.split()[-6:])
+    assert f"heard it up to the words «{tail}»" in asked[-1]  # «Продолжай» goes on from there
+    ws.send_json({"type": "end"})
+    end, _ = events(ws, "end")
+    said = chat(app_client, me, ws_id, str(end[-1]["conversation_id"]))
+    assert ("assistant", kept + " …") in said and ("assistant", story) not in said

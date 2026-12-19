@@ -96,6 +96,18 @@ describe("TalkPanel", () => {
     expect(screen.queryByTestId("talk-continue")).toBeNull(); // ended, not paused
   });
 
+  it("keeps only the heard words of an answer stopped while it played (F-36)", () => {
+    const { emit } = mount();
+    emit({ type: "ready", model: "m", max_seconds: 600 });
+    emit({ type: "user", text: "Расскажи историю" });
+    emit({ type: "assistant", text: "Он шёл без карты. И тогда путь стал разговором с миром." });
+    emit({ type: "trim", text: "Он шёл без карты. …" });
+    expect(screen.getByTestId("talk-log")).toHaveTextContent("Jarvis: Он шёл без карты. …");
+    expect(screen.getByTestId("talk-log")).not.toHaveTextContent("разговором с миром");
+    emit({ type: "trim", text: "" });
+    expect(screen.getByTestId("talk-log")).not.toHaveTextContent("Jarvis:");
+  });
+
   it("creates a task only through the on-screen button", () => {
     const { fake, emit } = mount();
     emit({ type: "ready", model: "m", max_seconds: 600 });

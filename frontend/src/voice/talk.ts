@@ -23,6 +23,7 @@ export type TalkEvent =
   | { type: "conversation"; id: string }
   | { type: "user" | "assistant"; text: string }
   | { type: "interrupt" }
+  | { type: "trim"; text: string } // F-36: the last answer was cut: only the words the owner heard
   | { type: "confirm"; id: string; action: "create_task"; title: string; priority: string; deadline: string | null }
   | { type: "confirm.result"; id: string; ok: boolean }
   | { type: "usage"; session_usd: number; month_usd: number; limit_usd: number }

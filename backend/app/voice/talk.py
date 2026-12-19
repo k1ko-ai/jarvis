@@ -725,6 +725,7 @@ class TalkSession:
     _cancelling: bool = False  # F-33: JARVIS asked OpenAI to stop the answer; not stopped yet
     _words_cut: bool = False  # F-33: real words cut the answer: they are answered, it is not resumed
     _queued: str | None = None  # F-33: a reply asked for while the old answer was being stopped
+    _cut_unplayed: float = 0.0  # F-36: seconds of the answer still to play on the phone when it was cut
     _done: asyncio.Future[str] | None = None
     _pending: dict[str, asyncio.Future[bool]] = field(default_factory=dict)
     _tasks: set[asyncio.Task[None]] = field(default_factory=set)
@@ -897,9 +898,8 @@ class TalkSession:
                 log.info("talk_answer_stopped", status=status, reason=str(reason or ""))
             if status == "cancelled":  # stopped by a barge-in: kept until we know it was speech
                 self._playing_until = 0.0  # the phone was told to stop playing
-                if self._partial.strip() and not self._spoken_text:
-                    self._spoken_text = self._continued(self._partial.strip())
-                    self._spoken_id = await self._said("assistant", self._spoken_text + " …")
+                await self._keep_heard(self._cut_unplayed)  # F-36: only what the owner heard
+                self._cut_unplayed = 0.0
                 # F-33: cut by real words: they are answered; cut by speech: its words decide
                 self._broken = "" if self._words_cut else self._spoken_text
             self._words_cut = False
@@ -944,14 +944,58 @@ class TalkSession:
 
     async def _cut(self, why: str) -> None:
         """Stop Jarvis now: the phone stops playing, OpenAI stops the answer (F-33)."""
-        log.info("talk_barge_in", why=why, answer_s=round(self._answer_bytes / BYTES_PER_SECOND, 1))
+        unplayed = max(0.0, self._playing_until - self.clock())  # F-36: not heard yet
+        log.info(
+            "talk_barge_in",
+            why=why,
+            answer_s=round(self._answer_bytes / BYTES_PER_SECOND, 1),
+            unplayed_s=round(unplayed, 1),
+        )
         self._playing_until = 0.0
         await self.client.send_json({"type": "interrupt"})
         if self._responding:
             self._muted = True
             self._cancelling = True
             self._words_cut = why == "words"
+            self._cut_unplayed = unplayed
             await self.upstream.send({"type": "response.cancel"})
+        elif await self._keep_heard(unplayed):
+            # F-36: OpenAI had sent the whole answer, the phone had not played it all: «продолжи»
+            # goes on from the last heard words, and a noise lets it go on by itself
+            self._last_cut = self._spoken_text
+            if why == "speech":
+                self._broken = self._spoken_text
+
+    async def _keep_heard(self, unplayed: float) -> bool:
+        """F-36: an answer stopped while the phone was still playing it: the chat and the panel keep
+        only the words the owner heard (with «…»). Returns True if words were dropped."""
+        seconds = self._answer_bytes / BYTES_PER_SECOND
+        if self._spoken_id:  # saved whole already
+            if unplayed <= UNPLAYED_MIN_S:
+                return False
+            heard = heard_part(self._spoken_text, seconds, unplayed)
+            if heard == self._spoken_text:
+                return False
+            async with self.sessions() as db:
+                row = await db.get(Message, self._spoken_id)
+                if row is not None and heard:
+                    row.content = heard + " …"
+                elif row is not None:
+                    await db.delete(row)  # nothing of it was heard
+                await db.commit()
+            await self.client.send_json({"type": "trim", "text": heard + " …" if heard else ""})
+            self._spoken_text = heard
+            self._spoken_id = self._spoken_id if heard else None
+            log.info("talk_heard_part", words=len(heard.split()))
+            return True
+        text = self._continued(self._partial.strip())
+        if not text:
+            return False
+        heard = heard_part(text, seconds, unplayed) if unplayed > UNPLAYED_MIN_S else text
+        self._spoken_text = heard
+        self._spoken_id = await self._said("assistant", heard + " …") if heard else None
+        self._partial = ""
+        return heard != text
 
     async def _forget(self, item_id: str) -> None:
         """F-32: a phrase that is not shown is taken out of the conversation, so the model never

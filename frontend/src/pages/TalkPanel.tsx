@@ -121,6 +121,15 @@ export function TalkPanel({ workspaceId, language, onClose, resume = null, clien
         case "assistant":
           setLines((all) => [...all, { role: event.type, text: event.text }]);
           break;
+        case "trim": // F-36: Jarvis was stopped mid-answer: keep only what was heard
+          setLines((all) => {
+            const last = all.map((line) => line.role).lastIndexOf("assistant");
+            if (last < 0) return all;
+            return event.text
+              ? all.map((line, i) => (i === last ? { ...line, text: event.text } : line))
+              : all.filter((_, i) => i !== last);
+          });
+          break;
         case "confirm":
           setAsk(event);
           break;
