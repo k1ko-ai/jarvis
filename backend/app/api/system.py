@@ -11,7 +11,7 @@ from app import __version__
 from app.core.errors import ApiError
 from app.security.auth import verify_pin
 from app.security.deps import Auth, DbDep, RuntimeDep
-from app.services import audit
+from app.services import audit, jarvis_map
 from app.services import system as system_service
 from app.services.settings import get_user
 
@@ -35,6 +35,12 @@ def status_payload(runtime: RuntimeDep) -> dict[str, object]:
 @router.get("/status")
 async def status(_ctx: Auth, runtime: RuntimeDep) -> dict[str, object]:
     return status_payload(runtime)
+
+
+@router.get("/map")
+async def jarvis_map_view(_ctx: Auth, db: DbDep, runtime: RuntimeDep) -> dict[str, object]:
+    """«Карта JARVIS» (D-51): services, their state and limits; no keys, addresses or texts."""
+    return await jarvis_map.build(db, runtime)
 
 
 @router.post("/kill")

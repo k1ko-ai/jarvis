@@ -25,6 +25,7 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 | POST | `/auth/unlock` | `{pin}` → разблокировка после простоя |
 | POST | `/auth/pin` | Установка/смена PIN `{old_pin?, new_pin}` |
 | GET | `/system/status` | Статус ассистента (idle/thinking/executing/listening/waiting_approval), активные задачи, RAM/CPU core, батарея |
+| GET | `/system/map` | «Карта JARVIS» (D-52): `parts` (Tailscale вкл/выкл, Emergency Stop, память, резервные копии — без путей), `services` (AI-провайдеры, Azure, ElevenLabs: `kind`, `name`, `enabled`, `key_set` да/нет, `used_for` — роли, `fallback:<роль>`, `talk`, `stt`, `tts`; `limits` — бюджеты с расходом за месяц), `limits` (общий AI, голос, разговор), `voice`, `talk`. Никогда: ключи, `base_url`, IP, имя tailnet, папки, тексты. Только чтение |
 | POST | `/system/kill` | Kill switch ON |
 | POST | `/system/resume` | Kill switch OFF `{pin?}` |
 | GET/PUT | `/settings` | Чтение/изменение настроек (валидируемый набор ключей) |

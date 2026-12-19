@@ -26,6 +26,7 @@ from app.db.models import Workspace
 from app.runtime import Runtime
 from app.security.deps import Auth, DbDep, RuntimeDep
 from app.services import audit
+from app.services import usage as usage_svc
 from app.services.settings import get_user
 from app.voice import service as voice_svc
 from app.voice import talk as talk_svc
@@ -62,6 +63,8 @@ async def _check(db: AsyncSession, runtime: Runtime, workspace_id: str) -> tuple
     usage = await talk_svc.read_usage(db)
     if usage.usd >= float(settings["monthly_limit_usd"]):
         raise TalkRefused("talk_limit_reached")
+    if await usage_svc.openai_over_budget(db):  # F-35: the conversation is part of the AI budget
+        raise TalkRefused("budget_exceeded")
     return key, provider.id if provider else None
 
 
