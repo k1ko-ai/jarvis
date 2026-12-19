@@ -34,6 +34,34 @@ async function sayFor(ms: number): Promise<void> {
   await expect(mic()).toHaveAttribute("aria-pressed", "false");
 }
 
+/**
+ * The first microphone and audio start in a fresh test browser can take seconds on Windows, so the
+ * first 1.5 s phrase caught only ~0.1 s of sound and came back «too short». Record one second of the
+ * fake microphone the way the recorder does, so the phrases below start with the audio running.
+ */
+async function warmUpAudio(): Promise<void> {
+  const seconds = await page.evaluate(async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const context = new AudioContext();
+    await context.resume();
+    const processor = context.createScriptProcessor(4096, 1, 1);
+    let samples = 0;
+    processor.onaudioprocess = (event) => {
+      samples += event.inputBuffer.length;
+    };
+    context.createMediaStreamSource(stream).connect(processor);
+    processor.connect(context.destination);
+    const started = performance.now();
+    while (samples < context.sampleRate && performance.now() - started < 20_000) await new Promise((r) => setTimeout(r, 50));
+    const heard = samples / context.sampleRate;
+    processor.disconnect();
+    stream.getTracks().forEach((track) => track.stop());
+    await context.close();
+    return heard;
+  });
+  expect(seconds, "the test browser's microphone delivers sound").toBeGreaterThanOrEqual(1);
+}
+
 test.beforeAll(async ({ browser }, info) => {
   page = await newPage(browser, info);
   page.on("request", (r) => {
@@ -97,6 +125,7 @@ test("a spoken phrase goes to the composer and is sent only with «Отправ�
   await openChat();
   await page.getByRole("button", { name: "+ Новый чат" }).first().click();
   await expect(mic()).toBeEnabled();
+  await warmUpAudio();
   await sayFor(1500);
   await expect(composer()).toHaveValue("Создай задачу: проверить голосовой ввод");
   await expect(page.getByText("Проверьте текст — распознано неуверенно")).toHaveCount(0);
