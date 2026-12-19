@@ -46,6 +46,13 @@ export default function SettingsPage() {
       </section>
       <section className="panel">
         <div className="page__head">
+          <h2>{t("map.title")}</h2>
+          <Link className="btn btn--small" to="/settings/map" data-testid="open-map">{t("map.open")} →</Link>
+        </div>
+        <p className="small muted">{t("map.short")}</p>
+      </section>
+      <section className="panel">
+        <div className="page__head">
           <h2>{t("backup.title")}</h2>
           <Link className="btn btn--small" to="/settings/backup">{t("backup.title")} →</Link>
         </div>

@@ -20,6 +20,7 @@ const ChatPage = lazy(() => import("./pages/ChatPage"));
 const AiProvidersPage = lazy(() => import("./pages/AiProvidersPage"));
 const MemoryPage = lazy(() => import("./pages/MemoryPage"));
 const BackupPage = lazy(() => import("./pages/BackupPage"));
+const MapPage = lazy(() => import("./pages/MapPage"));
 
 function SignedInApp() {
   useLiveEvents();
@@ -41,6 +42,7 @@ function SignedInApp() {
           <Route path="activity" element={<ActivityPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="settings/backup" element={<Suspense fallback={null}><BackupPage /></Suspense>} />
+          <Route path="settings/map" element={<Suspense fallback={null}><MapPage /></Suspense>} />
           <Route path="settings/ai" element={<Suspense fallback={null}><AiProvidersPage /></Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
