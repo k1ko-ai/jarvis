@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import type { JarvisMap } from "../api/map";
 import type { Budget } from "../api/types";
+import { labelLines } from "../map/model";
 import MapPage from "./MapPage";
 
 const budget = (scope: string, limit: number | null, spent: number): Budget => ({
@@ -63,6 +64,8 @@ describe("JARVIS map (D-51)", () => {
     expect(screen.getByTestId("map-flows")).toHaveTextContent("← JARVIS: текст запроса и часть разговора");
     expect(screen.getByTestId("edge-jarvis-provider:open-ai")).toHaveClass("map__edge--on");
     expect(screen.getByTestId("edge-iphone-tailscale")).not.toHaveClass("map__edge--on");
+    // K-1 note: the line leaves JARVIS on its right and runs down the right edge, not through «Память»
+    expect(screen.getByTestId("edge-jarvis-provider:open-ai").getAttribute("d")).toMatch(/^M 232 \d+(\.\d+)? H 353 V /);
   });
 
   it("marks a service without a key", () => {
@@ -79,5 +82,14 @@ describe("JARVIS map (D-51)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tailscale" }));
     expect(screen.getByTestId("map-state")).toHaveTextContent("доступ только с ваших устройств");
     expect(screen.getByTestId("map-flows")).toHaveTextContent("← iPhone");
+  });
+});
+
+describe("map labels and lines (K-1 notes)", () => {
+  it("puts a long name on two lines instead of cutting it", () => {
+    expect(labelLines("Окно на ноутбуке")).toEqual(["Окно на", "ноутбуке"]);
+    expect(labelLines("Хранилище ключей")).toEqual(["Хранилище", "ключей"]);
+    expect(labelLines("JARVIS")).toEqual(["JARVIS"]);
+    expect(labelLines("Оченьдлинноеназваниебезпробелов")).toEqual(["Оченьдлинноена…"]);
   });
 });

@@ -55,3 +55,15 @@ export function buildMap(data: JarvisMap): { nodes: MapNode[]; flows: Flow[] } {
 }
 
 export const connected = (flows: Flow[], id: string) => flows.filter((flow) => flow.from === id || flow.to === id);
+
+const LINE_CHARS = 15;
+
+/** A name in one or two lines, cut only if it is still too long (K-1: «Окно на ноутбу…»). */
+export function labelLines(text: string): string[] {
+  const cut = (line: string) => (line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS - 1)}…` : line);
+  if (text.length <= LINE_CHARS) return [text];
+  const spaces = [...text.matchAll(/ /g)].map((m) => m.index);
+  if (spaces.length === 0) return [cut(text)];
+  const middle = spaces.reduce((best, at) => (Math.abs(at - text.length / 2) < Math.abs(best - text.length / 2) ? at : best));
+  return [cut(text.slice(0, middle)), cut(text.slice(middle + 1))];
+}

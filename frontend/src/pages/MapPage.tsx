@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { useJarvisMap, type JarvisMap } from "../api/map";
 import { BudgetMeter } from "../components/BudgetMeter";
-import { buildMap, COLUMNS, connected, LANES, type Flow, type Lane, type MapNode } from "../map/model";
+import { buildMap, COLUMNS, connected, labelLines, LANES, type Flow, type Lane, type MapNode } from "../map/model";
 
 const WIDTH = 360;
 const NODE_W = 104;
@@ -48,7 +48,17 @@ function edgePath(a: Box, b: Box): string {
   return `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
 }
 
-const short = (text: string) => (text.length > 15 ? `${text.slice(0, 14)}…` : text);
+/**
+ * The lines to and from the internet services start at JARVIS's right side and run down the right edge,
+ * then along the gap above each service: they never cross another part (owner's note, K-1).
+ */
+const TRUNK_X = WIDTH - 7;
+
+function serviceEdgePath(jarvis: Box, service: Box): string {
+  const above = service.y - (ROW_H - NODE_H) / 2;
+  const x = service.x + NODE_W / 2;
+  return `M ${jarvis.x + NODE_W} ${jarvis.y + NODE_H / 2} H ${TRUNK_X} V ${above} H ${x} V ${service.y}`;
+}
 
 export default function MapPage() {
   const { t } = useTranslation();
@@ -91,7 +101,8 @@ export default function MapPage() {
             const b = boxes[flow.to];
             if (!a || !b) return null;
             const on = flow.from === selected || flow.to === selected;
-            return <path key={`${flow.from}-${flow.to}`} d={edgePath(a, b)} className={`map__edge${on ? " map__edge--on" : ""}`} data-testid={`edge-${flow.from}-${flow.to}`} />;
+            const d = flow.from === "jarvis" && nodes.some((n) => n.id === flow.to && n.service) ? serviceEdgePath(a, b) : edgePath(a, b);
+            return <path key={`${flow.from}-${flow.to}`} d={d} className={`map__edge${on ? " map__edge--on" : ""}`} data-testid={`edge-${flow.from}-${flow.to}`} />;
           })}
           {nodes.map((n) => {
             const box = boxes[n.id];
@@ -101,7 +112,9 @@ export default function MapPage() {
               <g key={n.id} className={`map__node${state}${warn ? " map__node--warn" : ""}`} role="button" tabIndex={0}
                 aria-pressed={n.id === selected} aria-label={title(n)} onClick={() => setSelected(n.id)} onKeyDown={press(n.id)} data-testid={`node-${n.id}`}>
                 <rect x={box.x} y={box.y} width={NODE_W} height={NODE_H} rx={8} />
-                <text x={box.x + NODE_W / 2} y={box.y + NODE_H / 2 + 4} textAnchor="middle">{short(title(n))}</text>
+                <text x={box.x + NODE_W / 2} y={box.y + NODE_H / 2 + 4 - (labelLines(title(n)).length - 1) * 6.5} textAnchor="middle">
+                  {labelLines(title(n)).map((line, i) => <tspan key={i} x={box.x + NODE_W / 2} dy={i === 0 ? 0 : 13}>{line}</tspan>)}
+                </text>
                 {warn && <circle cx={box.x + NODE_W - 8} cy={box.y + 8} r={4} className="map__dot" />}
               </g>
             );
