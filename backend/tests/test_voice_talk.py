@@ -205,7 +205,9 @@ def test_a_conversation_both_ways_is_saved_as_text_only(
     assert setup["model"] == "gpt-realtime-2.1-mini"
     assert setup["audio"]["output"]["voice"] == "marin"
     assert setup["audio"]["input"]["format"] == {"type": "audio/pcm", "rate": 24_000}
-    assert setup["audio"]["input"]["turn_detection"]["interrupt_response"] is True
+    # F-33: JARVIS decides itself what stops an answer; quiet voices further away are not speech
+    assert setup["audio"]["input"]["turn_detection"]["interrupt_response"] is False
+    assert setup["audio"]["input"]["turn_detection"]["threshold"] == talk_svc.VAD_THRESHOLD
     assert [t["name"] for t in setup["tools"]] == ["list_tasks", "create_task"]  # memory off (D-32)
     assert "Jarvis" in setup["instructions"] and "«Подтвердить»" in setup["instructions"]
     # F-25: Jarvis is male; F-24: the task card comes from calling create_task at once, not from asking
@@ -1247,7 +1249,14 @@ def test_settings_defaults_and_validation(app_client: TestClient, me: Device) ->
         "memory": False,
         "ready": False,
     }
-    for bad in ({"model": "gpt-4o"}, {"voice": "SYNTHETIC"}, {"monthly_limit_usd": 501}, {"memory": "maybe"}):
+    assert got["wake_word"] is False  # F-33: Jarvis answers every phrase until the owner turns it on
+    for bad in (
+        {"model": "gpt-4o"},
+        {"voice": "SYNTHETIC"},
+        {"monthly_limit_usd": 501},
+        {"memory": "maybe"},
+        {"wake_word": "maybe"},
+    ):
         assert app_client.put("/api/v1/voice/talk/settings", json=bad, headers=me.headers).status_code == 422
     changed = app_client.put(
         "/api/v1/voice/talk/settings",
@@ -1356,3 +1365,203 @@ def test_go_on_saves_only_the_new_words(
     end, _ = events(ws, "end")
     said = chat(app_client, me, ws_id, str(end[-1]["conversation_id"]))
     assert said[-1] == ("assistant", "волны и ветер.")
+
+
+# ---------------------------------------------------------------- F-32, F-33: noise, voices nearby, the name
+
+
+def b64(audio: bytes) -> str:
+    return base64.b64encode(audio).decode("ascii")
+
+
+LONG_ANSWER = b"\x00\x00" * (24_000 * 3)  # 3 s on the phone: Jarvis is still speaking
+
+
+def speaking_then(*over: dict[str, object], done: str = "completed") -> list[dict[str, object]]:
+    """The owner asks for a story; while Jarvis tells it, ``over`` happens; then the answer ends."""
+    return [
+        {"type": "input_audio_buffer.speech_started", "item_id": "item_ask"},
+        {"type": "conversation.item.input_audio_transcription.completed", "item_id": "item_ask",
+         "transcript": "Расскажи историю про море."},
+        {"type": "response.created", "response": {"id": "resp_sea"}},
+        {"type": "response.output_audio_transcript.delta", "delta": "Море шумело и пело "},
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},
+        *over,
+        {"type": "response.output_audio_transcript.done", "transcript": "Море шумело и пело песню про"},
+        {"type": "response.done", "response": {"status": done, "usage": USAGE}},
+    ]  # fmt: skip
+
+
+def other(words: str, item: str = "item_other", stopped: bool = True) -> list[dict[str, object]]:
+    """A phrase heard over the microphone, said quickly (shorter than BARGE_IN_S)."""
+    return [
+        {"type": "input_audio_buffer.speech_started", "item_id": item},
+        *([{"type": "input_audio_buffer.speech_stopped", "item_id": item}] if stopped else []),
+        {"type": "conversation.item.input_audio_transcription.completed", "item_id": item,
+         "transcript": words},
+    ]  # fmt: skip
+
+
+def sent(realtime: FakeRealtimeFactory, kind: str) -> list[dict[str, object]]:
+    upstream = realtime.last
+    assert upstream is not None
+    return [e for e in upstream.sent if e["type"] == kind]
+
+
+def talk_once(
+    client: TestClient, me: Device, ws_id: str, turn: list[dict[str, object]], realtime: FakeRealtimeFactory
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """One turn, then «Закончить»: what the phone was told and what the chat keeps."""
+    realtime.turns = [turn]
+    ws = start(client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    seen, _ = events(ws, "usage")
+    time.sleep(0.2)  # what JARVIS does after the answer (a reply asked for later)
+    ws.send_json({"type": "end"})
+    rest, _ = events(ws, "end")
+    return seen + rest, chat(client, me, ws_id, str(rest[-1]["conversation_id"]))
+
+
+@pytest.mark.usefixtures("openai")
+@pytest.mark.parametrize(
+    "noise", ["Oh.", "Ага.", "Море шумело."], ids=["sound", "someone_listening", "own_voice"]
+)
+def test_a_short_sound_while_jarvis_speaks_does_not_stop_him(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory, noise: str
+) -> None:
+    seen, said = talk_once(app_client, me, ws_id, speaking_then(*other(noise)), realtime)
+    assert [e["type"] for e in seen].count(
+        "interrupt"
+    ) == 1  # only before the question, never over the answer
+    assert not sent(realtime, "response.cancel")
+    assert len(sent(realtime, "response.create")) == 1
+    # F-32: the sound is not shown and is taken out of the conversation, so it is never answered later
+    assert sent(realtime, "conversation.item.delete") == [
+        {"type": "conversation.item.delete", "item_id": "item_other"}
+    ]
+    assert said == [("user", "Расскажи историю про море."), ("assistant", "Море шумело и пело песню про")]
+
+
+@pytest.mark.usefixtures("openai")
+def test_long_speech_over_jarvis_stops_him_at_once(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    over = [
+        {"type": "input_audio_buffer.speech_started", "item_id": "item_long"},
+        {"type": "_delay", "seconds": talk_svc.BARGE_IN_S + 0.3},  # still speaking: JARVIS stops the answer
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},  # late audio: not played
+    ]
+    words = {
+        "type": "conversation.item.input_audio_transcription.completed",
+        "item_id": "item_long",
+        "transcript": "Подожди, а какая сегодня погода?",
+    }
+    turn = [*speaking_then(*over, done="cancelled"), words]
+    realtime.turns = [turn]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    seen, audio = events(ws, "usage")
+    assert seen[-2]["type"] == "assistant" and "interrupt" in [e["type"] for e in seen]
+    assert len(audio) == len(LONG_ANSWER)  # the audio after the stop never reached the phone
+    assert sent(realtime, "response.cancel") == [{"type": "response.cancel"}]
+    asked = asked_for(realtime, 2)
+    assert "heard it up to" not in asked[1]  # the owner's question is answered
+    ws.send_json({"type": "end"})
+    events(ws, "end")
+
+
+@pytest.mark.usefixtures("openai")
+def test_short_real_words_over_jarvis_stop_him_and_are_answered(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    turn = speaking_then(*other("Стоп, подожди."), done="cancelled")
+    seen, said = talk_once(app_client, me, ws_id, turn, realtime)
+    assert sent(realtime, "response.cancel") == [{"type": "response.cancel"}]
+    assert {"type": "user", "text": "Стоп, подожди."} in seen
+    asked = [str(e["response"]) for e in sent(realtime, "response.create")]
+    assert len(asked) == 2 and "heard it up to" not in asked[1]  # answered once the old answer stopped
+    assert ("user", "Стоп, подожди.") in said
+    assert not sent(realtime, "conversation.item.delete")
+
+
+@pytest.mark.usefixtures("openai")
+def test_a_phrase_not_written_down_is_never_answered(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    # F-32, the owner's case (2026-12-19): Jarvis answered «В двух словах, это…» to a phrase not on screen
+    realtime.turns = [
+        [
+            *say("Привет", "Здравствуйте!"),
+            {"type": "input_audio_buffer.speech_started", "item_id": "item_lost"},
+            {
+                "type": "conversation.item.input_audio_transcription.failed",
+                "item_id": "item_lost",
+                "error": {"message": "no speech"},
+            },
+            *heard("Как дела?"),
+        ]
+    ]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    asked_for(realtime, 2)  # «Привет» and «Как дела?» only
+    ws.send_json({"type": "end"})
+    end, _ = events(ws, "end")
+    assert len(sent(realtime, "response.create")) == 2
+    assert {"type": "conversation.item.delete", "item_id": "item_lost"} in sent(
+        realtime, "conversation.item.delete"
+    )
+    said = chat(app_client, me, ws_id, str(end[-1]["conversation_id"]))
+    assert [m for m in said if m[0] == "user"] == [("user", "Привет"), ("user", "Как дела?")]
+
+
+@pytest.mark.usefixtures("openai")
+def test_only_when_called_jarvis_answers_only_phrases_with_his_name(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    put = app_client.put("/api/v1/voice/talk/settings", json={"wake_word": True}, headers=me.headers)
+    assert put.json()["wake_word"] is True
+    long_speech = [
+        {"type": "input_audio_buffer.speech_started", "item_id": "item_near"},
+        {"type": "_delay", "seconds": talk_svc.BARGE_IN_S + 0.3},  # people nearby talk long: no stop
+    ]
+    realtime.turns = [
+        [
+            *other("Вася, передай, пожалуйста, соль.", "item_salt"),
+            *heard("Джарвис, какая сегодня погода?"),
+            *speaking_then(*long_speech)[2:],
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "item_near",
+                "transcript": "А потом мы поедем на дачу к бабушке.",
+            },
+            *heard("Жарвис, а завтра?"),
+        ]
+    ]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    asked_for(realtime, 2)
+    time.sleep(0.2)
+    ws.send_json({"type": "end"})
+    end, _ = events(ws, "end")
+    assert not sent(realtime, "response.cancel")  # the talk nearby never stopped the answer
+    assert len(sent(realtime, "response.create")) == 2
+    deleted = [e["item_id"] for e in sent(realtime, "conversation.item.delete")]
+    assert deleted == ["item_salt", "item_near"]
+    said = chat(app_client, me, ws_id, str(end[-1]["conversation_id"]))
+    assert [m for m in said if m[0] == "user"] == [
+        ("user", "Джарвис, какая сегодня погода?"),
+        ("user", "Жарвис, а завтра?"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("heard_words", "called"),
+    [("Джарвис, привет", True), ("jarvis what time is it", True), ("Жарвис", True),
+     ("Jarvis'im gapir", True), ("Вася, передай соль", False), ("Привет", False)],
+)  # fmt: skip
+def test_is_called(heard_words: str, called: bool) -> None:
+    assert talk_svc.is_called(heard_words) is called

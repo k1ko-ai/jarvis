@@ -77,6 +77,25 @@ describe("TalkPanel", () => {
     expect(fake.end).toHaveBeenCalled();
   });
 
+  it("«Закончить» ends it on the screen at once; the laptop saves in the background (F-34)", () => {
+    const { fake, emit, speak } = mount();
+    emit({ type: "ready", model: "m", max_seconds: 600 });
+    emit({ type: "listening" });
+    emit({ type: "user", text: "Привет" });
+    emit({ type: "conversation", id: "C1" });
+    speak(true);
+    fireEvent.click(screen.getByTestId("talk-end"));
+    expect(fake.end).toHaveBeenCalledTimes(1);
+    // no waiting for the laptop: the status and the button change before «end» arrives
+    expect(screen.getByTestId("talk-status")).toHaveTextContent("Разговор закончен");
+    expect(screen.queryByTestId("talk-end")).toBeNull();
+    expect(screen.getByTestId("talk-close")).toHaveTextContent("Открыть текст разговора");
+    emit({ type: "end", reason: "owner", conversation_id: "C1" });
+    emit({ type: "closed", code: 1000 });
+    expect(screen.getByTestId("talk-status")).toHaveTextContent("Разговор закончен");
+    expect(screen.queryByTestId("talk-continue")).toBeNull(); // ended, not paused
+  });
+
   it("creates a task only through the on-screen button", () => {
     const { fake, emit } = mount();
     emit({ type: "ready", model: "m", max_seconds: 600 });

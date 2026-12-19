@@ -49,6 +49,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "voice": "marin",
     "monthly_limit_usd": 10.0,
     "memory": False,
+    # F-33: for noisy places Jarvis answers only phrases with his name («Джарвис, …»)
+    "wake_word": False,
 }
 
 # $ per million tokens, developers.openai.com/api/docs/pricing on 2026-12-14. The mini model's
@@ -101,9 +103,9 @@ def validate_settings(changes: dict[str, Any]) -> dict[str, Any]:
             if not 0 <= limit <= 500:
                 raise ValueError("the limit must be from 0 to 500")
             clean[key] = round(limit, 2)
-        elif key == "memory":
+        elif key in ("memory", "wake_word"):
             if not isinstance(value, bool):
-                raise ValueError("memory must be true or false")
+                raise ValueError(f"{key} must be true or false")
             clean[key] = value
         else:
             raise ValueError(f"unknown setting {key}")
@@ -446,6 +448,24 @@ def is_stray_word(heard: str) -> bool:
     return len(words) == 1 and words[0] not in known and not GO_ON.search(heard)
 
 
+VAD_THRESHOLD = 0.6  # F-33: OpenAI's default is 0.5; quiet voices further away are not speech
+ANSWER_TAIL_S = 0.2  # F-33: an answer with less than this left to play counts as finished
+BARGE_IN_S = 0.8  # F-33: only speech this long stops Jarvis at once; shorter is judged by its words
+# F-33: «Джарвис» as the transcription may write it
+CALLED = re.compile(r"(?:дж|ж|ч)[аеэ]рв[иы][сз]|d?jarv[iy]s|charvis", re.IGNORECASE)
+
+
+def is_called(heard: str) -> bool:
+    """The phrase names Jarvis: in the «only when called» mode only such phrases are answered."""
+    return CALLED.search(heard) is not None
+
+
+def wants_stop(heard: str) -> bool:
+    """A short «стоп» / «хватит» / «to'xta»: stops Jarvis even without his name."""
+    words = [_stem(w) for w in heard.split() if _stem(w)]
+    return 0 < len(words) <= 3 and any(w in {_stem(s) for s in STOP_WORDS} for w in words)
+
+
 def wants_more(heard: str) -> bool:
     """«Продолжи» / «дальше» / «davom et» / «continue»: a short request to go on."""
     return len(heard.split()) <= 4 and GO_ON.search(heard) is not None
@@ -535,7 +555,10 @@ def session_update(settings: dict[str, Any], language: str, timezone: str, memor
                         "type": "server_vad",
                         # JARVIS asks for each reply itself, once it knows the phrase's language (F-21)
                         "create_response": False,
-                        "interrupt_response": True,  # the owner can interrupt
+                        # F-33: JARVIS decides itself what stops an answer (long speech or real words),
+                        # so a short sound or voices nearby do not cut it
+                        "interrupt_response": False,
+                        "threshold": VAD_THRESHOLD,
                         "silence_duration_ms": 600,
                     },
                 },
@@ -697,6 +720,11 @@ class TalkSession:
     _speech_at: float | None = None  # the owner began speaking and no words have come out yet
     _pausing: bool = False  # «pause» came: the last words are awaited
     _resumed_at: float | None = None
+    _playing_until: float = 0.0  # F-33: when the phone will have played the answer's audio sent so far
+    _muted: bool = False  # F-33: the answer was cut: its late audio is not sent to the phone
+    _cancelling: bool = False  # F-33: JARVIS asked OpenAI to stop the answer; not stopped yet
+    _words_cut: bool = False  # F-33: real words cut the answer: they are answered, it is not resumed
+    _queued: str | None = None  # F-33: a reply asked for while the old answer was being stopped
     _done: asyncio.Future[str] | None = None
     _pending: dict[str, asyncio.Future[bool]] = field(default_factory=dict)
     _tasks: set[asyncio.Task[None]] = field(default_factory=set)
@@ -800,20 +828,28 @@ class TalkSession:
         if kind == "response.output_audio.delta":
             self._last_activity = self.clock()
             delta = event.get("delta")
-            if isinstance(delta, str):
+            if isinstance(delta, str) and not self._muted:
                 audio = base64.b64decode(delta)
                 self._answer_bytes += len(audio)
+                start = max(self._playing_until, self.clock())
+                self._playing_until = start + len(audio) / BYTES_PER_SECOND
                 await self.client.send_bytes(audio)
         elif kind == "response.output_audio_transcript.delta":
             self._partial += str(event.get("delta") or "")
         elif kind == "input_audio_buffer.speech_started":
             self._last_activity = self.clock()
-            self._speech_at = self.clock()
-            if self._responding:
-                log.info("talk_barge_in", answer_s=round(self._answer_bytes / BYTES_PER_SECOND, 1))
-            await self.client.send_json({"type": "interrupt"})  # stop playing at once
+            self._speech_at = started = self.clock()
+            if not self.speaking:
+                await self.client.send_json({"type": "interrupt"})  # nothing is playing: harmless
+            elif not self.settings.get("wake_word"):
+                # F-33: Jarvis is speaking: only long speech stops him at once; a short sound or a
+                # short phrase waits for its words (_heard decides)
+                task = asyncio.create_task(self._barge_in_after(started))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
         elif kind == "response.created":
             self._responding = True
+            self._muted = False
             self._partial, self._answer_bytes = "", 0
             self._spoken_text, self._spoken_id = "", None
             self._broken = ""
@@ -823,7 +859,7 @@ class TalkSession:
         elif kind == "conversation.item.input_audio_transcription.completed":
             heard = str(event.get("transcript") or "")
             try:
-                await self._heard(heard)
+                await self._heard(heard, str(event.get("item_id") or ""))
             finally:
                 self._transcribing = False  # only now: the phrase is saved (F-29, 6th check)
                 if heard.strip() or not self._pausing:
@@ -832,10 +868,13 @@ class TalkSession:
             self._transcribing = False
             if not self._pausing:
                 self._speech_at = None
+            # F-32: Jarvis answers only phrases shown as «Вы: …»; a sound not written down is dropped,
+            # so the model never answers it later either
+            await self._forget(str(event.get("item_id") or ""))
             if self._broken:
                 await self._go_on(self._broken)  # not understood: finish the answer that was stopped
             else:
-                await self._reply()  # not understood: still answer, in the last language
+                log.info("talk_not_understood")
         elif kind == "response.output_audio_transcript.done":
             self._partial = ""
             text = self._continued(str(event.get("transcript") or "").strip())
@@ -847,6 +886,7 @@ class TalkSession:
             task.add_done_callback(self._tasks.discard)
         elif kind == "response.done":
             self._responding = False
+            self._cancelling = False
             self._last_activity = self.clock()
             response = event.get("response") if isinstance(event.get("response"), dict) else {}
             assert isinstance(response, dict)
@@ -856,10 +896,13 @@ class TalkSession:
                 reason = details.get("reason") if isinstance(details, dict) else None
                 log.info("talk_answer_stopped", status=status, reason=str(reason or ""))
             if status == "cancelled":  # stopped by a barge-in: kept until we know it was speech
+                self._playing_until = 0.0  # the phone was told to stop playing
                 if self._partial.strip() and not self._spoken_text:
                     self._spoken_text = self._continued(self._partial.strip())
                     self._spoken_id = await self._said("assistant", self._spoken_text + " …")
-                self._broken = self._spoken_text
+                # F-33: cut by real words: they are answered; cut by speech: its words decide
+                self._broken = "" if self._words_cut else self._spoken_text
+            self._words_cut = False
             if status == "completed" and self._going_on:
                 self._last_cut = ""  # finished at last
             elif status in ("cancelled", "incomplete") and (self._spoken_text or self._partial).strip():
@@ -869,12 +912,16 @@ class TalkSession:
             self._partial = ""
             usage = response.get("usage")
             await self._bill(cost_of(usage, self.settings["model"]) if isinstance(usage, dict) else 0.0)
+            if self._queued is not None and self._done is not None and not self._done.done():
+                extra, self._queued = self._queued, None
+                await self._reply(extra)  # F-33: the answer to the words that cut the old one
         elif kind == "error":
             error = event.get("error") if isinstance(event.get("error"), dict) else {}
             assert isinstance(error, dict)
             # OpenAI's own reason, for the log: type, code, the setting and its short message (never a key)
             details = {k: str(error.get(k) or "")[:300] for k in ("type", "code", "param", "message")}
-            if details["code"] in HARMLESS_ERRORS:
+            # an ignored phrase that OpenAI had already dropped (F-32) is no reason to end the conversation
+            if details["code"] in HARMLESS_ERRORS or details["param"].endswith("item_id"):
                 log.info("talk_upstream_notice", **details)
                 return
             failure = event_error(event)
@@ -884,19 +931,63 @@ class TalkSession:
             )
             self.finish(failure.code)
 
-    async def _heard(self, heard: str) -> None:
-        """The owner's phrase, written down by OpenAI."""
+    @property
+    def speaking(self) -> bool:
+        """Jarvis is answering, or the phone is still playing the answer (F-33)."""
+        return self._responding or self.clock() < self._playing_until - ANSWER_TAIL_S
+
+    async def _barge_in_after(self, started: float) -> None:
+        """F-33: the owner keeps speaking over Jarvis for BARGE_IN_S: stop him at once."""
+        await asyncio.sleep(BARGE_IN_S)
+        if self._speech_at == started and not self._transcribing and self.speaking:
+            await self._cut("speech")
+
+    async def _cut(self, why: str) -> None:
+        """Stop Jarvis now: the phone stops playing, OpenAI stops the answer (F-33)."""
+        log.info("talk_barge_in", why=why, answer_s=round(self._answer_bytes / BYTES_PER_SECOND, 1))
+        self._playing_until = 0.0
+        await self.client.send_json({"type": "interrupt"})
+        if self._responding:
+            self._muted = True
+            self._cancelling = True
+            self._words_cut = why == "words"
+            await self.upstream.send({"type": "response.cancel"})
+
+    async def _forget(self, item_id: str) -> None:
+        """F-32: a phrase that is not shown is taken out of the conversation, so the model never
+        answers it, not even later (a noise, voices nearby, Jarvis's own voice)."""
+        if item_id:
+            await self.upstream.send({"type": "conversation.item.delete", "item_id": item_id})
+
+    async def _heard(self, heard: str, item_id: str = "") -> None:
+        """The owner's phrase, written down by OpenAI. Jarvis answers only what is shown as «Вы: …»
+        (F-32); everything else is dropped from the conversation."""
         just_back = self._resumed_at is not None and self.clock() - self._resumed_at < RESUME_QUIET_S
-        stray = is_stray_word(heard) and (bool(self._broken) or just_back)
+        speaking = self.speaking
+        stray = is_stray_word(heard) and (bool(self._broken) or just_back or speaking)
         if self._broken and (stray or sounds_like_echo(heard, self._broken)):
             # the «barge-in» was a noise or Jarvis's own voice: not saved, the answer goes on
             log.info("talk_echo_ignored", words=len(heard.split()))
+            await self._forget(item_id)
             await self._go_on(self._broken)
             return
         self._broken = ""
-        if is_noise(heard) or stray:  # «Oh», «Correct»: the microphone, not a phrase (F-29, 5th/7th)
+        noise = is_noise(heard) or stray  # «Oh», «Correct»: the microphone, not a phrase (F-29, 5th/7th)
+        if speaking and not noise:
+            # Jarvis heard himself, or one word said by someone listening («да», «ага»): he goes on
+            noise = sounds_like_echo(heard, self._partial or self._spoken_text) or (
+                len(heard.split()) == 1 and not (wants_stop(heard) or is_called(heard) or wants_more(heard))
+            )
+        if noise:
             log.info("talk_noise_ignored")
+            await self._forget(item_id)
             return
+        if self.settings.get("wake_word") and not is_called(heard) and not (speaking and wants_stop(heard)):
+            log.info("talk_not_called", words=len(heard.split()))  # F-33: said to someone else
+            await self._forget(item_id)
+            return
+        if speaking:
+            await self._cut("words")  # F-33: real words over Jarvis: he stops and answers them
         if wants_more(heard) and self._last_cut:
             await self._said("user", heard)
             await self._go_on(self._last_cut)  # «продолжи» = finish the answer that broke off
@@ -1024,6 +1115,9 @@ class TalkSession:
 
     async def _reply(self, extra: str = "") -> None:
         """Ask for an answer in the language of the owner's last phrase (F-21)."""
+        if self._cancelling:
+            self._queued = extra  # F-33: asked once the old answer has stopped (response.done)
+            return
         language = self._reply_language or first_language(self.language)
         memory = self.memory_search is not None and bool(self.settings.get("memory"))
         await self.upstream.send(

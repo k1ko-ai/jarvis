@@ -104,3 +104,46 @@ describe("the first words after the microphone opens (F-29, D-48)", () => {
     expect(events).toEqual(["ready", "listening"]);
   });
 });
+
+describe("«Закончить» (F-34)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("turns the microphone off at once and leaves the saving to the laptop", async () => {
+    const node = { connect: () => undefined, disconnect: () => undefined, onaudioprocess: null };
+    const closed: string[] = [];
+    class FakeContext {
+      state = "running";
+      currentTime = 0;
+      sampleRate = 48000;
+      destination = {};
+      resume = () => Promise.resolve();
+      close = () => {
+        closed.push("sound");
+        return Promise.resolve();
+      };
+      createMediaStreamSource = () => node;
+      createScriptProcessor = () => node;
+    }
+    const sent: string[] = [];
+    class FakeSocket {
+      static OPEN = 1;
+      readyState = 1;
+      binaryType = "";
+      onopen = null;
+      onmessage = null;
+      onclose = null;
+      send = (data: string) => void sent.push(data);
+      close = () => void closed.push("socket");
+    }
+    const track = { stop: vi.fn() };
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [track] }) } });
+    vi.stubGlobal("AudioContext", FakeContext);
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const talk = new TalkClient(() => undefined, () => undefined);
+    await talk.start("W1", "ru");
+    talk.end();
+    expect(sent).toEqual([JSON.stringify({ type: "end" })]);
+    expect(track.stop).toHaveBeenCalled(); // the microphone is off
+    expect(closed).toEqual(["sound"]); // the sound too; the laptop closes the connection itself
+  });
+});

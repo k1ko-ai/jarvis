@@ -180,9 +180,14 @@ export class TalkClient {
     this.socket?.send(JSON.stringify({ type: "confirm", id, ok }));
   }
 
+  /**
+   * «Закончить» (F-34): the microphone and the sound go off at once; the laptop saves the text and
+   * closes OpenAI in the background, then closes this connection.
+   */
   end(): void {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ type: "end" }));
-    else this.close();
+    else this.socket?.close();
+    this.release();
   }
 
   /**

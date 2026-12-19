@@ -71,6 +71,7 @@ export function TalkPanel({ workspaceId, language, onClose, resume = null, clien
   const client = useRef<TalkClient | null>(null);
   const resumeNow = useRef<(touched: boolean) => void>(() => undefined);
   const endNow = useRef<() => void>(() => undefined);
+  const stopNow = useRef<() => void>(() => undefined);
   const resumeFrom = useRef(resume);
 
   useEffect(() => {
@@ -177,6 +178,17 @@ export function TalkPanel({ workspaceId, language, onClose, resume = null, clien
       savePausedTalk(null);
       client.current?.close(); // ended for good, the microphone is freed
     };
+    // F-34: «Закончить» ends it on the screen at once; the laptop finishes saving in the background
+    stopNow.current = () => {
+      ended = true;
+      running = false;
+      savePausedTalk(null);
+      client.current?.end();
+      setSpeaking(false);
+      setAsk(null);
+      setState("ended");
+      setEnding(t("talk.ended.owner"));
+    };
     const comeBack = () => {
       if (pausedAt === null) return;
       const away = Date.now() - pausedAt;
@@ -245,7 +257,7 @@ export function TalkPanel({ workspaceId, language, onClose, resume = null, clien
         stopped ? (
           <button type="button" className="btn btn--primary" onClick={close} data-testid="talk-close">{conversationId ? t("talk.openText") : t("app.close")}</button>
         ) : (
-          <button type="button" className="btn btn--danger" onClick={() => client.current?.end()} data-testid="talk-end">■ {t("talk.end")}</button>
+          <button type="button" className="btn btn--danger" onClick={() => stopNow.current()} data-testid="talk-end">■ {t("talk.end")}</button>
         )
       }
     >
