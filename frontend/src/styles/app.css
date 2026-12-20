@@ -371,3 +371,8 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .map__node:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
 .map__dot { fill: var(--warn); }
 .map__list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* L-1 learning cards */
+.learning-list { list-style: none; margin: 0; padding: 0; }
+.learning-card h3 { margin: 0; font-size: 16px; }
+.learning-card .mini-list li { flex-wrap: wrap; }

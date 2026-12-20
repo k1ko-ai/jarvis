@@ -343,6 +343,10 @@ test("Phase 2 entry points open AI providers (no provider yet)", async () => {
   await go("Настройки", "Настройки");
   await cov.click(page.getByRole("link", { name: "Открыть карту →" }));
   await expect(heading()).toHaveText("Карта JARVIS");
+  // L-1: learning has its own screen under Settings (checked in phasel1.spec.ts)
+  await go("Настройки", "Настройки");
+  await cov.click(page.getByRole("link", { name: "Открыть обучение →" }));
+  await expect(heading()).toHaveText("Обучение");
 });
 
 test("Settings: offline mode asks for the PIN; «Выйти и стереть данные» asks first", async () => {

@@ -61,6 +61,8 @@ class Runtime:
     # Phase 3 backups: one backup at a time; what happened to a restore at this start
     backup_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     restore_state: dict[str, Any] | None = None
+    # L-1: one learning analysis at a time (nightly or «Разобрать сейчас»)
+    learning_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def __post_init__(self) -> None:
         self.launch_codes = LaunchCodes(self.settings.launch_code_ttl_s, self.clock)

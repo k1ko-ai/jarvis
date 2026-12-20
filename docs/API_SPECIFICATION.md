@@ -198,9 +198,21 @@ Wake word (`/voice/wakeword/start` · `/stop`) — позже, после Phase 
 | POST | `/skills/{id}/test` `{version, inputs}` → sandbox run |
 | POST | `/skills/{id}/activate` `{version}` · `/deactivate` · `/rollback` |
 | POST | `/skills/{id}/run` `{inputs}` → task |
-| GET | `/learning/proposals?status=pending` |
-| POST | `/learning/proposals/{id}/decide` `{decision: accept|reject, edited_payload?}` |
-| GET | `/learning/insights` |
+| GET | `/learning/insights` (этап 7, L-3…) |
+
+**L-1 (D-62), сделано.** Учится только пространство Personal, поэтому `X-Workspace-Id` не нужен. Нужна сессия владельца.
+
+| Метод | Путь | Что делает |
+|-------|------|-----------|
+| GET | `/learning/status` | `{enabled, hour, limit: {limit_usd, spent_usd, state: ok\|exceeded}, pending, last_run}` |
+| PUT | `/learning/settings` `{enabled?, hour? 0–23, monthly_limit_usd? 0–100}` | ночной разбор, его час, лимит обучения в месяц |
+| GET | `/learning/proposals?status=pending\|decided` | карточки: `title, rule, reason, before, after, risk, evidence[{id, kind, message_id, conversation_id, created_at}], status, memory_item_id, created_at, decided_at, expires_at` |
+| POST | `/learning/proposals/{id}/accept` | правило → память Personal (действует сразу); журнал `learning.accept` |
+| POST | `/learning/proposals/{id}/reject` | журнал `learning.reject` |
+| POST | `/learning/proposals/{id}/rollback` | правило → `outdated`, заменённая им запись снова `active`; журнал `learning.rollback` |
+| POST | `/learning/run` | «Разобрать сейчас» → `{run: {status: ok\|no_signals\|daily_cap\|limit_reached\|no_model\|failed, signals, proposals, cost_usd}, …status}`; исчерпанный лимит — это ответ, не ошибка |
+
+`GET /audit` для записей `learning.accept|reject|rollback` добавляет `data.title` — название правила из карточки (в самом журнале текста правила нет: он зашифрован в карточке).
 
 ## 13. Автоматизации
 

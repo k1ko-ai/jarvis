@@ -63,6 +63,7 @@ def make_settings(data_dir: Path, **overrides: object) -> Settings:
         "secret_backend": "memory",
         "llm_check_interval_s": 0,
         "backup_check_interval_s": 0,
+        "learning_check_interval_s": 0,
         "memory_embedder": "off",  # memory tests inject a deterministic embedder
     }
     values.update(overrides)

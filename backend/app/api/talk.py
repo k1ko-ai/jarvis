@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.db.models import Workspace
+from app.learning import rules as learned_rules
 from app.runtime import Runtime
 from app.security.deps import Auth, DbDep, RuntimeDep
 from app.services import audit
@@ -123,6 +124,9 @@ async def talk(websocket: WebSocket) -> None:
             language = paused.language
         settings = await talk_svc.read_settings(db)
         timezone = (await get_user(db)).timezone
+        rules = ""
+        with contextlib.suppress(Exception):  # L-1: a failed read must never stop the conversation
+            rules = await learned_rules.block(db, runtime.memory, await db.get(Workspace, workspace_id)) or ""
         await audit.append(
             db,
             "talk.start",
@@ -173,6 +177,7 @@ async def talk(websocket: WebSocket) -> None:
         stopped=stopped,
         memory_search=search_memory if memory_on else None,
         timezone=timezone,
+        rules=rules,
         provider_id=provider_id,
         conversation_id=resume_id if paused is not None and paused.created else None,
     )
@@ -182,7 +187,7 @@ async def talk(websocket: WebSocket) -> None:
     gone = asyncio.Event()
     runtime.talk_live[id(conversation)] = (conversation, gone)
     try:
-        await upstream.send(talk_svc.session_update(settings, language, timezone, memory_on))
+        await upstream.send(talk_svc.session_update(settings, language, timezone, memory_on, rules))
         if paused is not None:
             await conversation.resume(paused)
         await websocket.send_json(

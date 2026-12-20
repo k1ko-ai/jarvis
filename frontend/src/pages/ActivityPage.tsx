@@ -13,6 +13,14 @@ function summary(entry: AuditEntry): string {
   const data = entry.data ?? {};
   if (entry.action === "task.status") return `${i18n.t(`tasks.statuses.${data.from}`)} → ${i18n.t(`tasks.statuses.${data.to}`)}`;
   if (entry.action === "settings.update" && Array.isArray(data.keys)) return data.keys.join(", ");
+  // L-1: which rule, from how many signals (the rule's title comes from its card)
+  if (entry.action.startsWith("learning.") && entry.action !== "learning.run") {
+    const signals = Array.isArray(data.signals) ? data.signals.length : 0;
+    return `${typeof data.title === "string" ? data.title : entry.target ?? ""} · ${i18n.t("learning.fromSignals", { count: signals })}`;
+  }
+  if (entry.action === "learning.run" && typeof data.status === "string") {
+    return i18n.t(`learning.runResult.${data.status}`, { count: Number(data.proposals ?? 0), code: data.error_code ?? "—" });
+  }
   if (typeof data.name === "string") return data.name;
   if (typeof data.device_name === "string") return data.device_name;
   if (typeof data.to === "string") return data.to;

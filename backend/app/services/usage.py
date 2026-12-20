@@ -62,6 +62,7 @@ async def record(
     agent_id: str | None = None,
     conversation_id: str | None = None,
     workspace_id: str | None = None,
+    purpose: str | None = None,
 ) -> LlmUsage:
     row = LlmUsage(
         ts=now_iso(),
@@ -80,6 +81,7 @@ async def record(
         task_id=None,
         conversation_id=conversation_id,
         workspace_id=workspace_id,
+        purpose=purpose,
     )
     session.add(row)
     await session.flush()
@@ -94,10 +96,14 @@ async def month_start_utc(session: AsyncSession, now: datetime | None = None) ->
     return to_iso(start_local.astimezone(UTC))
 
 
-async def spent_since(session: AsyncSession, since: str, provider_id: str | None = None) -> float:
+async def spent_since(
+    session: AsyncSession, since: str, provider_id: str | None = None, purpose: str | None = None
+) -> float:
     query = select(func.coalesce(func.sum(LlmUsage.cost_usd), 0.0)).where(LlmUsage.ts >= since)
     if provider_id is not None:
         query = query.where(LlmUsage.provider_id == provider_id)
+    if purpose is not None:
+        query = query.where(LlmUsage.purpose == purpose)
     return float(await session.scalar(query) or 0.0)
 
 
