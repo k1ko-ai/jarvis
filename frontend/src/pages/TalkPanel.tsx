@@ -276,6 +276,11 @@ export function TalkPanel({ workspaceId, language, onClose, resume = null, clien
             ▶ {t("talk.continue")}
           </button>
         )}
+        {speaking && !stopped && (
+          <button type="button" className="btn btn--danger talk-stop" onClick={() => client.current?.stop()} data-testid="talk-stop">
+            ■ {t("talk.stop")}
+          </button>
+        )}
         <p className={state === "ended" ? "warn" : "small"} role="status" data-testid="talk-status">
           {!stopped && <span className={`talk-dot${speaking ? " talk-dot--speaking" : ""}`} aria-hidden="true" />} {status}
         </p>

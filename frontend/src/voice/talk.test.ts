@@ -147,3 +147,59 @@ describe("«Закончить» (F-34)", () => {
     expect(closed).toEqual(["sound"]); // the sound too; the laptop closes the connection itself
   });
 });
+
+describe("the «Стоп» button (F-39)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is silent at once and plays nothing more of that answer until the laptop has stopped it", async () => {
+    const node = { connect: () => undefined, disconnect: () => undefined, onaudioprocess: null };
+    const played: number[] = [];
+    class FakeContext {
+      state = "running";
+      currentTime = 0;
+      sampleRate = 48000;
+      destination = {};
+      resume = () => Promise.resolve();
+      close = () => Promise.resolve();
+      createMediaStreamSource = () => node;
+      createScriptProcessor = () => node;
+      createBuffer = (_channels: number, length: number) => {
+        played.push(length);
+        return { duration: 0.1, copyToChannel: () => undefined };
+      };
+      createBufferSource = () => ({ connect: () => undefined, start: () => undefined, stop: () => undefined, onended: null });
+    }
+    const sent: string[] = [];
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      static OPEN = 1;
+      readyState = 1;
+      binaryType = "";
+      onopen = null;
+      onmessage: ((message: { data: unknown }) => void) | null = null;
+      onclose = null;
+      send = (data: string) => void sent.push(data);
+      close = () => undefined;
+      constructor() {
+        sockets.push(this);
+      }
+    }
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop: () => undefined }] }) } });
+    vi.stubGlobal("AudioContext", FakeContext);
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const speaking: boolean[] = [];
+    const talk = new TalkClient(() => undefined, (on) => void speaking.push(on));
+    await talk.start("W1", "ru");
+    const audio = () => sockets[0]?.onmessage?.({ data: new ArrayBuffer(480) });
+    audio();
+    expect(played).toHaveLength(1);
+    talk.stop();
+    expect(speaking.at(-1)).toBe(false); // silent at once, on the phone itself
+    expect(sent).toContain(JSON.stringify({ type: "stop" }));
+    audio(); // still on its way from the laptop: not played
+    expect(played).toHaveLength(1);
+    sockets[0]?.onmessage?.({ data: JSON.stringify({ type: "interrupt" }) });
+    audio(); // a new answer
+    expect(played).toHaveLength(2);
+  });
+});

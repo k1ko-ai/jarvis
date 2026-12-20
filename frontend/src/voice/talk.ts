@@ -84,6 +84,7 @@ export class TalkClient {
   private playing = new Set<AudioBufferSourceNode>();
   private nextTime = 0;
   private ready = false;
+  private muted = false; // F-39: «Стоп» pressed: audio still on its way is not played
   private micFrom = 0;
 
   constructor(
@@ -149,7 +150,7 @@ export class TalkClient {
     socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token: getSessionToken(), workspace_id: workspaceId, language, ...(resume ? { resume, unplayed_s: unplayed } : {}) }));
     socket.onmessage = (message) => {
       if (message.data instanceof ArrayBuffer) {
-        this.play(message.data);
+        if (!this.muted) this.play(message.data);
         return;
       }
       let event: TalkEvent;
@@ -167,13 +168,27 @@ export class TalkClient {
           if (this.socket === socket) this.onEvent({ type: "listening" });
         }, MIC_SETTLE_S * 1000);
       }
-      if (event.type === "interrupt") this.stopPlaying();
+      if (event.type === "interrupt") {
+        this.stopPlaying();
+        this.muted = false; // the laptop stopped the answer: what comes next is a new answer
+      }
       this.onEvent(event);
     };
     socket.onclose = (close) => {
       this.release();
       this.onEvent({ type: "closed", code: close.code });
     };
+  }
+
+  /**
+   * The «Стоп» button (F-39): silent at once, here on the phone, without waiting for speech
+   * recognition; the laptop stops the answer and keeps its heard part for «продолжи».
+   */
+  stop(): void {
+    this.stopPlaying();
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
+    this.muted = true;
+    this.socket.send(JSON.stringify({ type: "stop" }));
   }
 
   /** The owner's answer to an on-screen question: the only way an action is confirmed. */

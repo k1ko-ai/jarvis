@@ -1656,6 +1656,70 @@ def test_stop_through_the_speaker_works_the_first_time(
 
 
 @pytest.mark.usefixtures("openai")
+def test_the_stop_button_silences_him_at_once_and_go_on_finishes_the_story(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    # F-39: the «Стоп» button does not depend on speech recognition; the conversation stays open
+    story = "Он шёл без карты и без спешки, слушал улицу и себя, и путь стал разговором с миром."
+    turn = [
+        *heard("Расскажи историю."),
+        {"type": "response.created", "response": {"id": "resp_story"}},
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},  # 3 s on the phone
+        {"type": "response.output_audio_transcript.done", "transcript": story},
+        {"type": "response.done", "response": {"status": "completed", "usage": USAGE}},
+        {"type": "_delay", "seconds": 2.5},  # the button is pressed meanwhile
+        *heard("Продолжай."),
+    ]
+    realtime.turns = [turn]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    events(ws, "assistant")
+    time.sleep(1.0)  # a third of the story heard
+    ws.send_json({"type": "stop"})
+    after: list[dict[str, Any]] = []
+    while not any(e.get("type") == "trim" for e in after):
+        after += events(ws, "trim")[0]
+    assert "interrupt" in [e["type"] for e in after]
+    kept = str(after[-1]["text"]).removesuffix(" …")
+    assert kept and story.startswith(kept) and len(kept) < len(story) - 10
+    asked = asked_for(realtime, 2)  # nothing is said to the button; «Продолжай» goes on with the story
+    assert f"heard it up to the words «{' '.join(kept.split()[-6:])}»" in asked[-1]
+    ws.send_json({"type": "end"})
+    end, _ = events(ws, "end")
+    said = chat(app_client, me, ws_id, str(end[-1]["conversation_id"]))
+    assert [m for m in said if m[0] == "user"] == [("user", "Расскажи историю."), ("user", "Продолжай.")]
+
+
+@pytest.mark.usefixtures("openai")
+def test_the_stop_button_while_answering_cancels_the_answer(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    turn = [
+        *heard("Расскажи историю."),
+        {"type": "response.created", "response": {"id": "resp_story"}},
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},
+        {"type": "_delay", "seconds": 1.5},  # still answering when the button is pressed
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},  # late: never sent
+        {"type": "response.output_audio_transcript.done", "transcript": "Море шумело и пело песню про"},
+        {"type": "response.done", "response": {"status": "cancelled", "usage": USAGE}},
+    ]
+    realtime.turns = [turn]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    time.sleep(0.8)
+    ws.send_json({"type": "stop"})
+    seen, audio = events(ws, "usage")
+    assert "interrupt" in [e["type"] for e in seen]
+    assert sent(realtime, "response.cancel") == [{"type": "response.cancel"}]
+    assert len(audio) <= len(LONG_ANSWER)  # the audio after the button never reached the phone
+    assert len(sent(realtime, "response.create")) == 1
+    ws.send_json({"type": "end"})
+    events(ws, "end")
+
+
+@pytest.mark.usefixtures("openai")
 def test_stop_said_by_jarvis_himself_does_not_stop_him(
     app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
 ) -> None:

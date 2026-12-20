@@ -854,6 +854,15 @@ class TalkSession:
             if control.get("type") == "end":
                 self.finish("owner")
                 return
+            if control.get("type") == "stop":
+                # F-39: the «Стоп» button: no speech recognition needed; the conversation stays open,
+                # the heard part is kept and «продолжи» goes on from it
+                if self.speaking:
+                    log.info("talk_stopped_by_button")
+                    await self._cut("button")
+                else:
+                    await self.client.send_json({"type": "interrupt"})  # the phone waits for it
+                continue
             if control.get("type") == "pause":  # F-29: the owner left the app
                 unplayed = control.get("unplayed_s")
                 self._unplayed_seconds = float(unplayed) if isinstance(unplayed, int | float) else 0.0
@@ -1019,11 +1028,13 @@ class TalkSession:
             unplayed_s=round(unplayed, 1),
         )
         self._playing_until = 0.0
+        responding = self._responding
+        if responding:
+            self._muted = True  # before «interrupt»: no audio of this answer is sent after it
         await self.client.send_json({"type": "interrupt"})
-        if self._responding:
-            self._muted = True
+        if responding:
             self._cancelling = True
-            self._words_cut = why == "words"
+            self._words_cut = why in ("words", "button")
             self._cut_unplayed = unplayed
             await self.upstream.send({"type": "response.cancel"})
         elif await self._keep_heard(unplayed):
