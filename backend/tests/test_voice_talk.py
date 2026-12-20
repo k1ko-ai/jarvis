@@ -541,7 +541,7 @@ def test_a_short_stop_does_not_switch_the_answers_language(
         events(ws, "usage")
     upstream = realtime.last
     assert upstream is not None
-    assert replies(upstream) == ["Russian", "Russian", "Russian", "Uzbek", "Uzbek"]
+    assert replies(upstream) == ["Russian", "Russian", "Uzbek", "Uzbek"]  # «Stop.» is not answered (T-1)
     asked = str(next(e for e in upstream.sent if e["type"] == "response.create")["response"])
     assert "one answer, one language" in asked and "Never insert English" in asked
     ws.send_json({"type": "end"})
@@ -1559,6 +1559,73 @@ def test_his_own_words_written_down_over_him_do_not_stop_him_early(
     seen, _ = talk_once(app_client, me, ws_id, speaking_then(*echo), realtime)
     assert not sent(realtime, "response.cancel")
     assert [e["type"] for e in seen].count("interrupt") == 1
+
+
+@pytest.mark.usefixtures("openai")
+@pytest.mark.parametrize("device", ["speaker", "headset"])
+def test_story_stop_stop_go_on_finishes_the_story(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory, device: str
+) -> None:
+    # T-1/F-39, the owner's case (2026-12-20 07:27): «Stop» twice, the second one got «Понял, давай
+    # остановимся. Я просто…», and «Продолжай» went on with that instead of the story
+    story = "Он шёл без карты и без спешки, слушал улицу и себя, и путь стал разговором с миром."
+    if device == "speaker":  # his own voice comes back over the answer first: it changes nothing
+        before = other("Без карты и без спешки.", "item_echo")
+        stop = other("Stop.", "item_stop")
+    else:  # in the headset «Stop» is written down late; its first word arrives first
+        before = []
+        stop = [
+            {"type": "input_audio_buffer.speech_started", "item_id": "item_stop"},
+            {"type": "conversation.item.input_audio_transcription.delta", "item_id": "item_stop",
+             "delta": "Stop"},
+            {"type": "_delay", "seconds": 0.3},
+            {"type": "conversation.item.input_audio_transcription.completed", "item_id": "item_stop",
+             "transcript": "Stop."},
+        ]  # fmt: skip
+    turn = [
+        *heard("Расскажи самую длинную историю."),
+        {"type": "response.created", "response": {"id": "resp_story"}},
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},  # 3 s on the phone
+        {"type": "response.output_audio_transcript.done", "transcript": story},
+        {"type": "response.done", "response": {"status": "completed", "usage": USAGE}},
+        {"type": "_delay", "seconds": 0.8},
+        *before,
+        {"type": "_delay", "seconds": 0.4},
+        *stop,
+        *heard("Stop."),  # said again: he is silent already
+        *heard("Продолжай."),
+    ]
+    realtime.turns = [turn]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    asked = asked_for(realtime, 2)  # the story and its continuation: nothing is said to either «Stop»
+    seen: list[dict[str, Any]] = []
+    while not any(e == {"type": "user", "text": "Продолжай."} for e in seen):
+        seen += events(ws, "user")[0]
+    kept = str(next(e for e in seen if e["type"] == "trim")["text"]).removesuffix(" …")
+    assert kept and story.startswith(kept) and len(kept) < len(story) - 10  # only the heard part
+    assert f"heard it up to the words «{' '.join(kept.split()[-6:])}»" in asked[-1]
+    ws.send_json({"type": "end"})
+    end, _ = events(ws, "end")
+    assert len(sent(realtime, "response.create")) == 2
+    said = chat(app_client, me, ws_id, str(end[-1]["conversation_id"]))
+    assert [m for m in said if m[0] == "user"] == [
+        ("user", "Расскажи самую длинную историю."),
+        ("user", "Stop."),
+        ("user", "Stop."),
+        ("user", "Продолжай."),
+    ]
+    assert [m for m in said if m[0] == "assistant"] == [("assistant", kept + " …")]
+
+
+@pytest.mark.parametrize(
+    ("heard_words", "stop"),
+    [("Stop.", True), ("Стоп, стоп!", True), ("Джарвис, хватит.", True), ("To'xta.", True),
+     ("Нет.", False), ("Стоп, расскажи про космос", False), ("Подожди.", False)],
+)  # fmt: skip
+def test_just_stop(heard_words: str, stop: bool) -> None:
+    assert talk_svc.just_stop(heard_words) is stop
 
 
 @pytest.mark.parametrize(

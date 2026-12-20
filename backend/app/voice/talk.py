@@ -470,6 +470,20 @@ def just_called(heard: str) -> bool:
     return is_called(heard) and not _WORD.findall(CALLED.sub("", heard.lower()))
 
 
+# «Stop» itself: said alone, it is never answered, even when Jarvis is already silent (T-1, F-39).
+# «нет», «no», «подожди» are not here: they can be an answer to his question.
+SILENT_STOP = frozenset(
+    {"стоп", "стой", "stop", "хватит", "enough", "замолчи", "тихо", "to'xta", "toxta", "тўхта", "bas",
+     "yetarli"}
+)  # fmt: skip
+
+
+def just_stop(heard: str) -> bool:
+    """Only «стоп» / «stop» / «хватит» / «to'xta» (maybe with his name), said once or twice."""
+    words = [_stem(w) for w in CALLED.sub("", heard.lower()).split() if _stem(w)]
+    return 0 < len(words) <= 3 and all(w in {_stem(s) for s in SILENT_STOP} for w in words)
+
+
 def stops_him(heard: str) -> bool:
     """Words that stop Jarvis while he speaks: «стоп» / «хватит» / «to'xta», or his name (F-39)."""
     return wants_stop(heard) or is_called(heard)
@@ -1042,7 +1056,8 @@ class TalkSession:
         self._live.pop(item_id, None)
         if over:
             log.info("talk_heard_over", words=len(heard.split()), stops=stops_him(heard))  # F-39
-        if over and not (stops_him(heard) or wants_more(heard)):
+        # «продолжай» while he is still speaking: he is going on already, nothing to cut
+        if over and not (stops_him(heard) or (wants_more(heard) and not speaking)):
             # F-37/F-38: words over Jarvis that are not «стоп», his name or «продолжай» may be his own
             # voice from the speaker: not shown, not saved, not answered; the answer goes on
             log.info("talk_echo_ignored", words=len(heard.split()))
@@ -1054,9 +1069,11 @@ class TalkSession:
             return
         if speaking:
             await self._cut("words")  # F-33: the owner's words over Jarvis: he stops
-        if over and (wants_stop(heard) or just_called(heard)):
+        if (over and (wants_stop(heard) or just_called(heard))) or just_stop(heard):
             # T-1: «стоп» only stops him: no answer to it, so «продолжай» goes on with the story;
-            # F-39: his name alone stops him too, and he waits for the owner's next phrase
+            # F-39: his name alone stops him too, and he waits for the owner's next phrase; a second
+            # «стоп» after he is silent is not answered either («Понял, давай остановимся…» became
+            # the answer «продолжай» went on from, instead of the story)
             log.info("talk_stopped_by_owner")
             await self._said("user", heard)
             return
