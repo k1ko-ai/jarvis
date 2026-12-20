@@ -177,6 +177,7 @@ class LlmUsage(Base):
     task_id: Mapped[str | None]
     conversation_id: Mapped[str | None]
     workspace_id: Mapped[str | None]
+    purpose: Mapped[str | None] = mapped_column(default=None)  # L-1: "learning" for background calls
 
 
 class Conversation(Base):
@@ -295,3 +296,35 @@ class MemoryEmbedding(Base):
     dim: Mapped[int]
     vector: Mapped[bytes]
     created_at: Mapped[str]
+
+
+class LearningProposal(Base):
+    """L-1: a card «Принять / Отклонить»; its text is in ``body_enc`` (memory key), evidence is ids only."""
+
+    __tablename__ = "learning_proposals"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    workspace_id: Mapped[str]
+    kind: Mapped[str]
+    body_enc: Mapped[str]
+    evidence_json: Mapped[str]
+    risk: Mapped[str]
+    status: Mapped[str]  # pending | accepted | rejected | rolled_back | expired
+    topic_hash: Mapped[str]
+    run_id: Mapped[str | None] = mapped_column(default=None)
+    applied_json: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[str]
+    decided_at: Mapped[str | None] = mapped_column(default=None)
+    expires_at: Mapped[str]
+
+
+class LearningRun(Base):
+    __tablename__ = "learning_runs"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    trigger: Mapped[str]  # nightly | manual
+    started_at: Mapped[str]
+    finished_at: Mapped[str | None] = mapped_column(default=None)
+    signals: Mapped[int] = mapped_column(default=0)
+    proposals: Mapped[int] = mapped_column(default=0)
+    cost_usd: Mapped[float] = mapped_column(default=0.0)
+    status: Mapped[str]  # running | ok | no_signals | daily_cap | limit_reached | no_model | failed
+    error_code: Mapped[str | None] = mapped_column(default=None)

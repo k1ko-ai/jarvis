@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useHealth, useProjects, useRecentAudit, useSettings, useSystemStatus, useTasks } from "../api/hooks";
 import type { Task } from "../api/types";
 import { useProvidersStatus } from "../api/ai";
+import { useLearningStatus } from "../api/learning";
 import { searchesByMeaning, useMemorySummary } from "../api/memory";
 import { formatUptime, useFormatDate } from "../lib/format";
 import { BudgetMeter } from "../components/BudgetMeter";
@@ -70,6 +71,7 @@ export default function DashboardPage() {
   return (
     <div className="page">
       <h1 className="page__title">{t(greetingKey(settings.data?.timezone))}{name ? `, ${name}` : ""}</h1>
+      <LearningBanner />
       <div className="grid">
         <Card title={t("dash.system")}>
           <dl className="kv">
@@ -125,6 +127,20 @@ export default function DashboardPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+/** L-1 (D-54): new learning cards are also announced here. */
+function LearningBanner() {
+  const { t } = useTranslation();
+  const status = useLearningStatus();
+  const pending = status.data?.pending ?? 0;
+  if (!pending) return null;
+  return (
+    <section className="panel page__head" data-testid="learning-banner">
+      <span>{t("learning.banner", { count: pending })}</span>
+      <Link className="btn btn--small" to="/settings/learning">{t("learning.bannerLink")} →</Link>
+    </section>
   );
 }
 

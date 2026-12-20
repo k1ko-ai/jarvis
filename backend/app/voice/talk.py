@@ -374,7 +374,7 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "October", "November", "December")  # fmt: skip
 
 
-def instructions(language: str, timezone: str, memory: bool) -> str:
+def instructions(language: str, timezone: str, memory: bool, rules: str = "") -> str:
     try:
         zone = ZoneInfo(timezone)
     except ZoneInfoNotFoundError:
@@ -387,7 +387,7 @@ def instructions(language: str, timezone: str, memory: bool) -> str:
         time=f"{now:%H:%M}",
         timezone=timezone,
         memory=MEMORY_LINE if memory else "",
-    )
+    ) + (f"\n\n{rules}" if rules else "")  # L-1: the rules the owner accepted (Personal only)
 
 
 # Uzbek (Latin) words that are not English; English words that are not Uzbek.
@@ -595,7 +595,9 @@ def first_language(language: str) -> str:
     return language if language in LANGS else "ru"
 
 
-def session_update(settings: dict[str, Any], language: str, timezone: str, memory: bool) -> dict[str, Any]:
+def session_update(
+    settings: dict[str, Any], language: str, timezone: str, memory: bool, rules: str = ""
+) -> dict[str, Any]:
     language = first_language(language)
     tools = [TOOL_LIST, TOOL_CREATE] + ([TOOL_MEMORY] if memory else [])
     return {
@@ -603,7 +605,7 @@ def session_update(settings: dict[str, Any], language: str, timezone: str, memor
         "session": {
             "type": "realtime",
             "model": settings["model"],
-            "instructions": instructions(language, timezone, memory),
+            "instructions": instructions(language, timezone, memory, rules),
             "output_modalities": ["audio"],
             "audio": {
                 "input": {
@@ -752,6 +754,7 @@ class TalkSession:
     memory_search: MemorySearch | None = None
     provider_id: str | None = None
     timezone: str = "UTC"
+    rules: str = ""  # L-1: the accepted learning rules, sent with every answer
     conversation_id: str | None = None
     # F-29 (6th check): the phone learns this id at once (in «ready»), so it can come back even if it
     # left before anything reached it; the chat conversation gets this id when the first phrase is saved
@@ -1301,7 +1304,9 @@ class TalkSession:
         await self.upstream.send(
             {
                 "type": "response.create",
-                "response": {"instructions": instructions(language, self.timezone, memory) + extra},
+                "response": {
+                    "instructions": instructions(language, self.timezone, memory, self.rules) + extra
+                },
             }
         )
 

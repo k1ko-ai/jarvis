@@ -435,18 +435,41 @@ CREATE TABLE skill_test_runs (
   report_json TEXT,
   created_at TEXT NOT NULL
 );
+```
+
+**L-1 (миграция `0005_learning`, D-62), сделано.** Карточки и разборы обучения; текст карточки зашифрован ключом памяти.
+
+```sql
 CREATE TABLE learning_proposals (
   id TEXT PRIMARY KEY,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(id),
-  kind TEXT NOT NULL CHECK (kind IN ('memory_add','memory_update','procedure','instructions_update','skill_new','skill_update','template','tool_preference','automation')),
-  title TEXT NOT NULL,
-  rationale TEXT NOT NULL,
-  evidence_json TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected','applied','expired')),
-  created_at TEXT NOT NULL, decided_at TEXT
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id),  -- только Personal
+  kind TEXT NOT NULL,                  -- L-1: 'memory_add'; остальные виды — этапы L-2…L-6
+  body_enc TEXT NOT NULL,              -- {title, rule, kind, reason, before, after}, AES-GCM ключом памяти
+  evidence_json TEXT NOT NULL,         -- [{id, kind, message_id, conversation_id, created_at}] — без текста
+  risk TEXT NOT NULL,                  -- low | medium | high
+  status TEXT NOT NULL,                -- pending | accepted | rejected | rolled_back | expired
+  topic_hash TEXT NOT NULL,            -- sha256(workspace:тема): повторы и блок на 60 дней после 2 отказов
+  run_id TEXT,
+  applied_json TEXT,                   -- {item, created, replaced}: запись памяти и заменённая ею
+  created_at TEXT NOT NULL, decided_at TEXT,
+  expires_at TEXT NOT NULL             -- created_at + 30 дней
 );
+CREATE INDEX ix_learning_proposals_status ON learning_proposals (workspace_id, status, created_at);
+CREATE INDEX ix_learning_proposals_topic ON learning_proposals (workspace_id, topic_hash);
+CREATE TABLE learning_runs (
+  id TEXT PRIMARY KEY,
+  trigger TEXT NOT NULL,               -- nightly | manual
+  started_at TEXT NOT NULL, finished_at TEXT,
+  signals INTEGER NOT NULL DEFAULT 0, proposals INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,                -- running | ok | no_signals | daily_cap | limit_reached | no_model | failed
+  error_code TEXT
+);
+CREATE INDEX ix_learning_runs_started ON learning_runs (started_at);
+ALTER TABLE llm_usage ADD COLUMN purpose TEXT;  -- 'learning' у фоновых вызовов; NULL у чата и остального
 ```
+
+Настройки (`settings`): `learning.enabled` (true), `learning.hour` (3), `learning.monthly_limit_usd` (2.0). Сигналы — `feedback_events` пространства Personal (`processed` = 1 после разбора) и поправки в чате («не так», «я же просил»).
 
 ## 7. Автоматизации
 

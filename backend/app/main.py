@@ -29,6 +29,7 @@ from app.api import (
     chat,
     devices,
     health,
+    learning,
     memory,
     offline,
     projects,
@@ -46,6 +47,7 @@ from app.config import Settings, check_bind_host, load_settings
 from app.core.clock import now_iso
 from app.core.errors import ApiError, install_error_handlers
 from app.db.engine import check_database, create_engine, create_sessionmaker, upgrade_database
+from app.learning import engine as learning_engine
 from app.llm.factory import build_provider
 from app.memory import keys as memory_keys
 from app.memory import manage as memory_manage
@@ -244,7 +246,15 @@ def create_app(
             if resolved.backup_check_interval_s > 0
             else None
         )
+        learning_task = (
+            asyncio.create_task(learning_engine.run_forever(runtime))
+            if resolved.learning_check_interval_s > 0
+            else None
+        )
         yield
+        if learning_task:
+            learning_task.cancel()
+            await asyncio.gather(learning_task, return_exceptions=True)
         memory_task.cancel()
         await asyncio.gather(memory_task, return_exceptions=True)
         if backup_task:
@@ -293,6 +303,7 @@ def create_app(
         providers,
         chat,
         memory,
+        learning,
         backups,
         offline,
         voice,

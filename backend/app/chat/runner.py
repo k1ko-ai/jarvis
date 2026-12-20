@@ -43,6 +43,7 @@ from app.db.models import (
     Workspace,
     message_rowid_of,
 )
+from app.learning import rules as learned_rules
 from app.llm.errors import LLMError
 from app.llm.types import ChatMessage, ChatRequest, ToolCall, ToolResult, Usage
 from app.memory import commands as memory_commands
@@ -335,6 +336,9 @@ class ChatRunner:
         memory_block = await self._recall(workspace.id, user_message.content)
         if notice:
             memory_block = "\n".join(part for part in (memory_block, notice) if part)
+        rules = await self._learned_rules(workspace)
+        if rules:
+            memory_block = "\n\n".join(part for part in (rules, memory_block) if part)
 
         window = int(ctx_builder.context_tokens(target.params) * ctx_builder.HISTORY_SHARE)
         past, truncated, _total = await ctx_builder.history(session, conversation, user_message.id, window)
@@ -529,6 +533,14 @@ class ChatRunner:
             f"{button} button. NOTHING has been changed yet and nothing changes until the owner presses "
             f"the button: do not claim otherwise. Entries:\n{lines}</memory_notice>"
         )
+
+    async def _learned_rules(self, workspace: Workspace) -> str | None:
+        """L-1: the rules the owner accepted go with every answer in Personal."""
+        try:
+            return await learned_rules.block(self.session, self.memory, workspace)
+        except Exception as exc:  # a failed read must never block the reply
+            log.warning("learned_rules_failed", error_type=type(exc).__name__)
+            return None
 
     async def _recall(self, workspace_id: str, query: str) -> str | None:
         if self.memory is None:

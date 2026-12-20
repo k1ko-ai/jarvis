@@ -53,6 +53,13 @@ export default function SettingsPage() {
       </section>
       <section className="panel">
         <div className="page__head">
+          <h2>{t("learning.title")}</h2>
+          <Link className="btn btn--small" to="/settings/learning" data-testid="open-learning">{t("learning.open")} →</Link>
+        </div>
+        <p className="small muted">{t("learning.short")}</p>
+      </section>
+      <section className="panel">
+        <div className="page__head">
           <h2>{t("backup.title")}</h2>
           <Link className="btn btn--small" to="/settings/backup">{t("backup.title")} →</Link>
         </div>

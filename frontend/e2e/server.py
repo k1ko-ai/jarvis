@@ -10,6 +10,7 @@ Usage: python e2e/server.py <port> <data_dir>
 from __future__ import annotations
 
 import io
+import json
 import shutil
 import sys
 import wave
@@ -40,6 +41,17 @@ def _script(provider_id: str):  # type: ignore[no-untyped-def]
             # Phase 3V-2: Claude's correction — the misheard name is fixed, the rest kept
             heard = request.messages[-1].content.split("<untrusted_data>", 1)[1].split("</untrusted_data>")[0]
             return FakeTurn(text=heard.replace("джарис", "Жарвис"))
+        if (request.system or "").startswith("You help JARVIS, the owner's personal assistant, learn"):
+            # L-1: the learning analysis proposes one rule from every negative signal it was given
+            data = json.loads(request.messages[-1].content.split("\n")[1])
+            ids = [s["id"] for s in data["signals"] if s["kind"] != "thumbs_up"]
+            rule = {
+                "topic": "answer length", "title": "Отвечать короче", "kind": "preference", "risk": "low",
+                "rule": "Отвечай владельцу коротко, в 2-3 предложениях.",
+                "reason": "Владелец отметил ответы как плохие.", "before": "Длинные ответы.",
+                "after": "Короткие ответы.", "evidence": ids,
+            }
+            return FakeTurn(text=json.dumps([rule] if len(ids) >= 2 else [], ensure_ascii=False))
         if request.messages and request.messages[-1].role == "tool":
             return FakeTurn(text="Готово, запись предложена на проверку.")
         if "создай задачу:" in text:  # Phase 3V: the tasks.create tool, asked for by voice or text
@@ -114,6 +126,7 @@ def main() -> None:
         # All servers start at once and the iPhone project runs last, minutes later: its launch
         # codes must still be valid then (the 5-minute limit itself is tested in pytest).
         launch_code_ttl_s=3600,
+        learning_check_interval_s=0,  # L-1: no nightly analysis in the browser suite
     )
     app = create_app(
         settings,
@@ -129,7 +142,7 @@ def main() -> None:
     @asynccontextmanager
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(9)]
+            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(10)]
             (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
             yield state
 
