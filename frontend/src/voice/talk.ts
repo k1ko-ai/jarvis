@@ -23,6 +23,9 @@ export type TalkEvent =
   | { type: "conversation"; id: string }
   | { type: "user" | "assistant"; text: string }
   | { type: "interrupt" }
+  | { type: "duck" } // F-39: the owner may be saying «стоп»: Jarvis quieter at once
+  | { type: "unduck" } // it was not «стоп»: his voice is loud again
+  | { type: "trim"; text: string } // F-36: the last answer was cut: only the words the owner heard
   | { type: "confirm"; id: string; action: "create_task"; title: string; priority: string; deadline: string | null }
   | { type: "confirm.result"; id: string; ok: boolean }
   | { type: "usage"; session_usd: number; month_usd: number; limit_usd: number }
@@ -55,6 +58,10 @@ export class NeedsTouch extends Error {
 }
 
 const MIC_WAIT_MS = 3000;
+/** F-39: Jarvis's volume while the owner's words over him are being written down. */
+export const DUCK_VOLUME = 0.2;
+/** If the laptop never says, the volume comes back by itself after this long. */
+const DUCK_MAX_MS = 6000;
 /** The microphone's first second (switching on, the touch) is not sent: it stopped answers (F-29). */
 export const MIC_SETTLE_S = 1.0;
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -83,6 +90,9 @@ export class TalkClient {
   private playing = new Set<AudioBufferSourceNode>();
   private nextTime = 0;
   private ready = false;
+  private muted = false; // F-39: «Стоп» pressed: audio still on its way is not played
+  private volume: GainNode | null = null; // F-39: every answer plays through it
+  private duckTimer: ReturnType<typeof setTimeout> | null = null;
   private micFrom = 0;
 
   constructor(
@@ -140,6 +150,8 @@ export class TalkClient {
     };
     this.source.connect(this.processor);
     this.processor.connect(this.context.destination);
+    this.volume = this.context.createGain();
+    this.volume.connect(this.context.destination);
 
     const scheme = window.location.protocol === "https:" ? "wss" : "ws";
     const socket = new WebSocket(`${scheme}://${window.location.host}/api/v1/voice/talk`);
@@ -148,7 +160,7 @@ export class TalkClient {
     socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token: getSessionToken(), workspace_id: workspaceId, language, ...(resume ? { resume, unplayed_s: unplayed } : {}) }));
     socket.onmessage = (message) => {
       if (message.data instanceof ArrayBuffer) {
-        this.play(message.data);
+        if (!this.muted) this.play(message.data);
         return;
       }
       let event: TalkEvent;
@@ -166,7 +178,16 @@ export class TalkClient {
           if (this.socket === socket) this.onEvent({ type: "listening" });
         }, MIC_SETTLE_S * 1000);
       }
-      if (event.type === "interrupt") this.stopPlaying();
+      if (event.type === "interrupt") {
+        this.stopPlaying();
+        this.muted = false; // the laptop stopped the answer: what comes next is a new answer
+        this.setVolume(1);
+      }
+      if (event.type === "duck") {
+        this.setVolume(DUCK_VOLUME);
+        this.duckTimer = setTimeout(() => this.setVolume(1), DUCK_MAX_MS);
+      }
+      if (event.type === "unduck") this.setVolume(1);
       this.onEvent(event);
     };
     socket.onclose = (close) => {
@@ -175,14 +196,30 @@ export class TalkClient {
     };
   }
 
+  /**
+   * The «Стоп» button (F-39): silent at once, here on the phone, without waiting for speech
+   * recognition; the laptop stops the answer and keeps its heard part for «продолжи».
+   */
+  stop(): void {
+    this.stopPlaying();
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
+    this.muted = true;
+    this.socket.send(JSON.stringify({ type: "stop" }));
+  }
+
   /** The owner's answer to an on-screen question: the only way an action is confirmed. */
   answer(id: string, ok: boolean): void {
     this.socket?.send(JSON.stringify({ type: "confirm", id, ok }));
   }
 
+  /**
+   * «Закончить» (F-34): the microphone and the sound go off at once; the laptop saves the text and
+   * closes OpenAI in the background, then closes this connection.
+   */
   end(): void {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ type: "end" }));
-    else this.close();
+    else this.socket?.close();
+    this.release();
   }
 
   /**
@@ -219,7 +256,7 @@ export class TalkClient {
     audio.copyToChannel(samples, 0);
     const node = context.createBufferSource();
     node.buffer = audio;
-    node.connect(context.destination);
+    node.connect(this.volume ?? context.destination);
     const at = Math.max(context.currentTime + 0.02, this.nextTime);
     node.start(at);
     this.nextTime = at + audio.duration;
@@ -229,6 +266,12 @@ export class TalkClient {
       this.playing.delete(node);
       if (!this.playing.size) this.onSpeaking(false);
     };
+  }
+
+  private setVolume(level: number): void {
+    if (this.duckTimer) clearTimeout(this.duckTimer);
+    this.duckTimer = null;
+    if (this.volume && this.context) this.volume.gain.setValueAtTime(level, this.context.currentTime);
   }
 
   private stopPlaying(): void {
@@ -250,6 +293,9 @@ export class TalkClient {
     if (this.processor) this.processor.onaudioprocess = null;
     this.source?.disconnect();
     this.processor?.disconnect();
+    this.setVolume(1);
+    this.volume?.disconnect();
+    this.volume = null;
     this.stream?.getTracks().forEach((track) => track.stop());
     void this.context?.close().catch(() => undefined);
     this.stream = null;

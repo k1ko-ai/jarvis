@@ -10,7 +10,7 @@ function mount(resume: PausedTalk | null = null) {
   let speak: (on: boolean) => void = () => undefined;
   const fake = {
     start: vi.fn(async (..._args: unknown[]) => undefined),
-    answer: vi.fn(), end: vi.fn(), close: vi.fn(), pause: vi.fn(() => 2.5), // 2.5 s of the answer not yet played
+    answer: vi.fn(), stop: vi.fn(), end: vi.fn(), close: vi.fn(), pause: vi.fn(() => 2.5), // 2.5 s of the answer not yet played
   };
   const onClose = vi.fn();
   const view = render(
@@ -56,6 +56,20 @@ function visible(on: boolean, dispatch = true) {
 }
 
 describe("TalkPanel", () => {
+  it("F-39: while Jarvis speaks a big «Стоп» stops him and keeps the conversation open", async () => {
+    const { fake, emit, speak } = mount();
+    await act(async () => undefined);
+    emit({ type: "ready", conversation_id: null, talk_id: "T1", resumed: false } as unknown as TalkEvent);
+    expect(screen.queryByTestId("talk-stop")).toBeNull(); // nothing to stop yet
+    speak(true);
+    fireEvent.click(screen.getByTestId("talk-stop"));
+    expect(fake.stop).toHaveBeenCalledTimes(1);
+    expect(fake.end).not.toHaveBeenCalled(); // not «Закончить»
+    speak(false);
+    expect(screen.queryByTestId("talk-stop")).toBeNull();
+    expect(screen.getByTestId("talk-end")).toBeTruthy(); // the conversation goes on
+  });
+
   it("shows the conversation, who is speaking and what it costs", () => {
     const { fake, emit, speak } = mount();
     expect(fake.start).toHaveBeenCalledWith("W1", "ru", null, true, 0);
@@ -75,6 +89,37 @@ describe("TalkPanel", () => {
     expect(screen.getByTestId("talk-cost")).toHaveTextContent("Этот разговор ≈ $0.01 · за месяц $0.50 из $10.00");
     fireEvent.click(screen.getByTestId("talk-end"));
     expect(fake.end).toHaveBeenCalled();
+  });
+
+  it("«Закончить» ends it on the screen at once; the laptop saves in the background (F-34)", () => {
+    const { fake, emit, speak } = mount();
+    emit({ type: "ready", model: "m", max_seconds: 600 });
+    emit({ type: "listening" });
+    emit({ type: "user", text: "Привет" });
+    emit({ type: "conversation", id: "C1" });
+    speak(true);
+    fireEvent.click(screen.getByTestId("talk-end"));
+    expect(fake.end).toHaveBeenCalledTimes(1);
+    // no waiting for the laptop: the status and the button change before «end» arrives
+    expect(screen.getByTestId("talk-status")).toHaveTextContent("Разговор закончен");
+    expect(screen.queryByTestId("talk-end")).toBeNull();
+    expect(screen.getByTestId("talk-close")).toHaveTextContent("Открыть текст разговора");
+    emit({ type: "end", reason: "owner", conversation_id: "C1" });
+    emit({ type: "closed", code: 1000 });
+    expect(screen.getByTestId("talk-status")).toHaveTextContent("Разговор закончен");
+    expect(screen.queryByTestId("talk-continue")).toBeNull(); // ended, not paused
+  });
+
+  it("keeps only the heard words of an answer stopped while it played (F-36)", () => {
+    const { emit } = mount();
+    emit({ type: "ready", model: "m", max_seconds: 600 });
+    emit({ type: "user", text: "Расскажи историю" });
+    emit({ type: "assistant", text: "Он шёл без карты. И тогда путь стал разговором с миром." });
+    emit({ type: "trim", text: "Он шёл без карты. …" });
+    expect(screen.getByTestId("talk-log")).toHaveTextContent("Jarvis: Он шёл без карты. …");
+    expect(screen.getByTestId("talk-log")).not.toHaveTextContent("разговором с миром");
+    emit({ type: "trim", text: "" });
+    expect(screen.getByTestId("talk-log")).not.toHaveTextContent("Jarvis:");
   });
 
   it("creates a task only through the on-screen button", () => {

@@ -352,6 +352,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .talk-line { overflow-wrap: anywhere; }
 .talk-line--assistant { color: var(--accent); }
 .talk-continue { width: 100%; min-height: 40vh; font-size: 1.6rem; }
+.talk-stop { width: 100%; min-height: 72px; font-size: 1.4rem; }
 .talk-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ok, #2e7d32); vertical-align: middle; }
 .talk-dot--speaking { background: var(--accent); animation: mic-pulse 1.2s ease-in-out infinite; }
 

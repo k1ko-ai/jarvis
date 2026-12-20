@@ -251,6 +251,7 @@ class TalkSettingsIn(BaseModel):
     voice: str | None = None
     monthly_limit_usd: float | None = None
     memory: bool | None = None
+    wake_word: bool | None = None
 
 
 async def _settings_out(db: AsyncSession, runtime: Runtime) -> dict[str, Any]:

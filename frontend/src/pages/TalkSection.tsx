@@ -19,7 +19,7 @@ export function TalkSection() {
 
   const data = settings.data;
   if (!data) return <section className="panel"><p className="muted">{t("app.loading")}</p></section>;
-  const form = { model: data.model, voice: data.voice, monthly_limit_usd: data.monthly_limit_usd, memory: data.memory, ...draft };
+  const form = { model: data.model, voice: data.voice, monthly_limit_usd: data.monthly_limit_usd, memory: data.memory, wake_word: data.wake_word, ...draft };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -67,6 +67,11 @@ export function TalkSection() {
           <span>{t("talk.settings.memory")}</span>
         </label>
         {form.memory && <p className="small warn" role="note" data-testid="talk-memory-warning">{t("talk.settings.memoryWarn")}</p>}
+        <label className="row">
+          <input type="checkbox" checked={form.wake_word} onChange={(e) => setDraft({ ...draft, wake_word: e.target.checked })} data-testid="talk-wake-word" />
+          <span>{t("talk.settings.wakeWord")}</span>
+        </label>
+        <p className="small muted">{t("talk.settings.wakeWordHint")}</p>
         <div className="row">
           <button type="submit" className="btn btn--primary" disabled={busy || !draft || badLimit}>{t("app.save")}</button>
         </div>
