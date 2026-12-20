@@ -412,7 +412,7 @@ _WORD = re.compile("[a-z\u0400-\u04ff']+")
 
 # Words that mean «stop» or «no» are always the owner, never an echo or a noise (F-29, 4th check)
 STOP_WORDS = frozenset(
-    {"стоп", "stop", "хватит", "подожди", "замолчи", "тихо", "нет", "no", "wait", "enough",
+    {"стоп", "стой", "stop", "хватит", "подожди", "замолчи", "тихо", "нет", "no", "wait", "enough",
      "to'xta", "toxta", "bas", "yetarli", "yo'q", "йўқ", "тўхта"}
 )  # fmt: skip
 
@@ -463,6 +463,16 @@ def wants_stop(heard: str) -> bool:
     """A short «стоп» / «хватит» / «to'xta»: stops Jarvis even without his name."""
     words = [_stem(w) for w in heard.split() if _stem(w)]
     return 0 < len(words) <= 3 and any(w in {_stem(s) for s in STOP_WORDS} for w in words)
+
+
+def just_called(heard: str) -> bool:
+    """Only his name («Jarvis.», «Джарвис?»): over his answer it means «stop and listen» (F-39)."""
+    return is_called(heard) and not _WORD.findall(CALLED.sub("", heard.lower()))
+
+
+def stops_him(heard: str) -> bool:
+    """Words that stop Jarvis while he speaks: «стоп» / «хватит» / «to'xta», or his name (F-39)."""
+    return wants_stop(heard) or is_called(heard)
 
 
 def wants_more(heard: str) -> bool:
@@ -727,6 +737,7 @@ class TalkSession:
     _queued: str | None = None  # F-33: a reply asked for while the old answer was being stopped
     _cut_unplayed: float = 0.0  # F-36: seconds of the answer still to play on the phone when it was cut
     _over: set[str] = field(default_factory=set)  # F-37: phrases that began while Jarvis was speaking
+    _live: dict[str, str] = field(default_factory=dict)  # F-39: their words so far, as OpenAI writes them
     _done: asyncio.Future[str] | None = None
     _pending: dict[str, asyncio.Future[bool]] = field(default_factory=dict)
     _tasks: set[asyncio.Task[None]] = field(default_factory=set)
@@ -847,6 +858,15 @@ class TalkSession:
                 # F-37: speech that began while Jarvis was speaking may be his own voice from the
                 # speaker: its words decide (_heard), even if they come after the answer ended
                 self._over.add(str(event.get("item_id") or ""))
+            log.info("talk_speech_started", over=self.speaking)  # F-39: no words, only the moment
+        elif kind == "conversation.item.input_audio_transcription.delta":
+            # F-39: «стоп» or his name stops Jarvis as soon as it is written down, not after the phrase
+            item_id = str(event.get("item_id") or "")
+            if item_id in self._over:
+                self._live[item_id] = self._live.get(item_id, "") + str(event.get("delta") or "")
+                if self.speaking and stops_him(self._live[item_id]):
+                    log.info("talk_stopped_early")
+                    await self._cut("words")
         elif kind == "response.created":
             self._responding = True
             self._muted = False
@@ -1019,7 +1039,10 @@ class TalkSession:
             return
         over = speaking or item_id in self._over
         self._over.discard(item_id)
-        if over and not (wants_stop(heard) or is_called(heard) or wants_more(heard)):
+        self._live.pop(item_id, None)
+        if over:
+            log.info("talk_heard_over", words=len(heard.split()), stops=stops_him(heard))  # F-39
+        if over and not (stops_him(heard) or wants_more(heard)):
             # F-37/F-38: words over Jarvis that are not «стоп», his name or «продолжай» may be his own
             # voice from the speaker: not shown, not saved, not answered; the answer goes on
             log.info("talk_echo_ignored", words=len(heard.split()))
@@ -1031,8 +1054,9 @@ class TalkSession:
             return
         if speaking:
             await self._cut("words")  # F-33: the owner's words over Jarvis: he stops
-        if over and wants_stop(heard):
-            # T-1: «стоп» only stops him: no answer to it, so «продолжай» goes on with the story
+        if over and (wants_stop(heard) or just_called(heard)):
+            # T-1: «стоп» only stops him: no answer to it, so «продолжай» goes on with the story;
+            # F-39: his name alone stops him too, and he waits for the owner's next phrase
             log.info("talk_stopped_by_owner")
             await self._said("user", heard)
             return

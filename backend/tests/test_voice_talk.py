@@ -1512,6 +1512,65 @@ def test_stop_over_jarvis_stops_him_without_an_answer(
 
 
 @pytest.mark.usefixtures("openai")
+@pytest.mark.parametrize("words", ["Jarvis.", "Джарвис?", "Стой.", "To'xta."])
+def test_his_name_alone_or_stop_over_jarvis_stops_him_and_he_listens(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory, words: str
+) -> None:
+    # F-39, the owner's case (2026-12-20, headset): only «Jarvis.» was written down, and the answer to
+    # it went on with the story
+    turn = speaking_then(*other(words), done="cancelled")
+    seen, said = talk_once(app_client, me, ws_id, turn, realtime)
+    assert sent(realtime, "response.cancel") == [{"type": "response.cancel"}]
+    assert {"type": "user", "text": words} in seen
+    assert len(sent(realtime, "response.create")) == 1  # nothing is said: he waits for the next phrase
+    assert ("user", words) in said
+
+
+@pytest.mark.usefixtures("openai")
+def test_stop_stops_him_as_soon_as_it_is_written_down(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    # F-39: in the headset the phrase was written down long after «стоп»: the first words stop him
+    early = [
+        {"type": "input_audio_buffer.speech_started", "item_id": "item_stop"},
+        {
+            "type": "conversation.item.input_audio_transcription.delta",
+            "item_id": "item_stop",
+            "delta": "Стоп",
+        },
+    ]  # the phrase itself is never finished here
+    seen, _ = talk_once(app_client, me, ws_id, speaking_then(*early, done="cancelled"), realtime)
+    assert sent(realtime, "response.cancel") == [{"type": "response.cancel"}]
+    assert [e["type"] for e in seen].count("interrupt") == 2  # before the question, and «стоп»
+
+
+@pytest.mark.usefixtures("openai")
+def test_his_own_words_written_down_over_him_do_not_stop_him_early(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    echo = [
+        {"type": "input_audio_buffer.speech_started", "item_id": "item_echo"},
+        {
+            "type": "conversation.item.input_audio_transcription.delta",
+            "item_id": "item_echo",
+            "delta": "Море шумело",
+        },
+    ]
+    seen, _ = talk_once(app_client, me, ws_id, speaking_then(*echo), realtime)
+    assert not sent(realtime, "response.cancel")
+    assert [e["type"] for e in seen].count("interrupt") == 1
+
+
+@pytest.mark.parametrize(
+    ("heard_words", "alone"),
+    [("Jarvis.", True), ("Джарвис?", True), ("Жарвис!", True), ("Джарвис, стоп", False),
+     ("Jarvis, what time is it", False), ("Jarvis'im", False), ("Стоп", False)],
+)  # fmt: skip
+def test_just_called(heard_words: str, alone: bool) -> None:
+    assert talk_svc.just_called(heard_words) is alone
+
+
+@pytest.mark.usefixtures("openai")
 def test_a_phrase_not_written_down_is_never_answered(
     app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
 ) -> None:
