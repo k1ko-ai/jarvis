@@ -449,9 +449,7 @@ def is_stray_word(heard: str) -> bool:
     return len(words) == 1 and words[0] not in known and not GO_ON.search(heard)
 
 
-VAD_THRESHOLD = 0.6  # F-33: OpenAI's default is 0.5; quiet voices further away are not speech
 ANSWER_TAIL_S = 0.2  # F-33: an answer with less than this left to play counts as finished
-BARGE_IN_S = 0.8  # F-33: only speech this long stops Jarvis at once; shorter is judged by its words
 # F-33: «Джарвис» as the transcription may write it
 CALLED = re.compile(r"(?:дж|ж|ч)[аеэ]рв[иы][сз]|d?jarv[iy]s|charvis", re.IGNORECASE)
 
@@ -553,14 +551,15 @@ def session_update(settings: dict[str, Any], language: str, timezone: str, memor
                     "transcription": {"model": "gpt-transcribe", "prompt": TRANSCRIBE_PROMPT},
                     "noise_reduction": {"type": "near_field"},
                     "turn_detection": {
-                        "type": "server_vad",
+                        # F-37: OpenAI's own speech detection, no threshold of ours (a raised one cut
+                        # off the start of phrases); semantic VAD waits for the phrase to be finished
+                        "type": "semantic_vad",
+                        "eagerness": "auto",
                         # JARVIS asks for each reply itself, once it knows the phrase's language (F-21)
                         "create_response": False,
-                        # F-33: JARVIS decides itself what stops an answer (long speech or real words),
-                        # so a short sound or voices nearby do not cut it
+                        # F-33/F-37: a sound does not stop an answer; only the owner's words do: «стоп»,
+                        # «Джарвис…» or «продолжай» (a phrase over Jarvis may be his own echo)
                         "interrupt_response": False,
-                        "threshold": VAD_THRESHOLD,
-                        "silence_duration_ms": 600,
                     },
                 },
                 "output": {"format": {"type": "audio/pcm", "rate": SAMPLE_RATE}, "voice": settings["voice"]},
@@ -727,6 +726,7 @@ class TalkSession:
     _words_cut: bool = False  # F-33: real words cut the answer: they are answered, it is not resumed
     _queued: str | None = None  # F-33: a reply asked for while the old answer was being stopped
     _cut_unplayed: float = 0.0  # F-36: seconds of the answer still to play on the phone when it was cut
+    _over: set[str] = field(default_factory=set)  # F-37: phrases that began while Jarvis was speaking
     _done: asyncio.Future[str] | None = None
     _pending: dict[str, asyncio.Future[bool]] = field(default_factory=dict)
     _tasks: set[asyncio.Task[None]] = field(default_factory=set)
@@ -840,15 +840,13 @@ class TalkSession:
             self._partial += str(event.get("delta") or "")
         elif kind == "input_audio_buffer.speech_started":
             self._last_activity = self.clock()
-            self._speech_at = started = self.clock()
+            self._speech_at = self.clock()
             if not self.speaking:
                 await self.client.send_json({"type": "interrupt"})  # nothing is playing: harmless
-            elif not self.settings.get("wake_word"):
-                # F-33: Jarvis is speaking: only long speech stops him at once; a short sound or a
-                # short phrase waits for its words (_heard decides)
-                task = asyncio.create_task(self._barge_in_after(started))
-                self._tasks.add(task)
-                task.add_done_callback(self._tasks.discard)
+            else:
+                # F-37: speech that began while Jarvis was speaking may be his own voice from the
+                # speaker: its words decide (_heard), even if they come after the answer ended
+                self._over.add(str(event.get("item_id") or ""))
         elif kind == "response.created":
             self._responding = True
             self._muted = False
@@ -937,12 +935,6 @@ class TalkSession:
         """Jarvis is answering, or the phone is still playing the answer (F-33)."""
         return self._responding or self.clock() < self._playing_until - ANSWER_TAIL_S
 
-    async def _barge_in_after(self, started: float) -> None:
-        """F-33: the owner keeps speaking over Jarvis for BARGE_IN_S: stop him at once."""
-        await asyncio.sleep(BARGE_IN_S)
-        if self._speech_at == started and not self._transcribing and self.speaking:
-            await self._cut("speech")
-
     async def _cut(self, why: str) -> None:
         """Stop Jarvis now: the phone stops playing, OpenAI stops the answer (F-33)."""
         unplayed = max(0.0, self._playing_until - self.clock())  # F-36: not heard yet
@@ -964,8 +956,6 @@ class TalkSession:
             # F-36: OpenAI had sent the whole answer, the phone had not played it all: «продолжи»
             # goes on from the last heard words, and a noise lets it go on by itself
             self._last_cut = self._spoken_text
-            if why == "speech":
-                self._broken = self._spoken_text
 
     async def _keep_heard(self, unplayed: float) -> bool:
         """F-36: an answer stopped while the phone was still playing it: the chat and the panel keep
@@ -1027,12 +1017,25 @@ class TalkSession:
             log.info("talk_noise_ignored")
             await self._forget(item_id)
             return
-        if self.settings.get("wake_word") and not is_called(heard) and not (speaking and wants_stop(heard)):
+        over = speaking or item_id in self._over
+        self._over.discard(item_id)
+        if over and not (wants_stop(heard) or is_called(heard) or wants_more(heard)):
+            # F-37/F-38: words over Jarvis that are not «стоп», his name or «продолжай» may be his own
+            # voice from the speaker: not shown, not saved, not answered; the answer goes on
+            log.info("talk_echo_ignored", words=len(heard.split()))
+            await self._forget(item_id)
+            return
+        if self.settings.get("wake_word") and not is_called(heard) and not (over and wants_stop(heard)):
             log.info("talk_not_called", words=len(heard.split()))  # F-33: said to someone else
             await self._forget(item_id)
             return
         if speaking:
-            await self._cut("words")  # F-33: real words over Jarvis: he stops and answers them
+            await self._cut("words")  # F-33: the owner's words over Jarvis: he stops
+        if over and wants_stop(heard):
+            # T-1: «стоп» only stops him: no answer to it, so «продолжай» goes on with the story
+            log.info("talk_stopped_by_owner")
+            await self._said("user", heard)
+            return
         if wants_more(heard) and self._last_cut:
             await self._said("user", heard)
             await self._go_on(self._last_cut)  # «продолжи» = finish the answer that broke off
