@@ -300,6 +300,11 @@ test("offline mode: the phone works without the laptop and catches up exactly on
   await phone.getByRole("navigation").getByRole("link", { name: "AI-чат" }).click();
   await phone.getByRole("button", { name: "+ Новый чат" }).first().click();
   await phone.getByRole("textbox", { name: "Сообщение для JARVIS…" }).fill("Офлайн-проверка: первый вопрос");
+  // F-43: the field and «Отправить» were cut off at the right edge of the owner's iPhone.
+  for (const control of [phone.getByRole("textbox", { name: "Сообщение для JARVIS…" }), phone.getByRole("button", { name: "Отправить" })]) {
+    const box = await control.boundingBox();
+    expect(box && box.x + box.width).toBeLessThanOrEqual(phone.viewportSize()!.width);
+  }
   await phone.getByRole("button", { name: "Отправить" }).click();
   await expect(phone.getByText("Это синтетический ответ").last()).toBeVisible({ timeout: 20_000 });
 

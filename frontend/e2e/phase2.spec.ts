@@ -118,6 +118,9 @@ test("feedback: thumbs up, thumbs down and a correction are saved", async () => 
   await expect(toast("Спасибо, оценка сохранена")).toBeVisible();
   await expect(reply.getByRole("button", { name: "Хороший ответ" })).toHaveAttribute("aria-pressed", "true");
   await cov.click(reply.getByRole("button", { name: "Плохой ответ" }));
+  await reply.getByRole("button", { name: "Своя причина…" }).click();
+  await reply.getByLabel("Своя причина…").fill("Нет цифр из отчёта");
+  await cov.click(reply.getByTestId("feedback-reasons").getByRole("button", { name: "Сохранить" }));
   await expect(reply.getByRole("button", { name: "Плохой ответ" })).toHaveAttribute("aria-pressed", "true");
   await cov.click(reply.getByRole("button", { name: "Исправить ответ" }));
   await modal().getByLabel("Правильный ответ").fill("Короткий правильный ответ.");

@@ -84,6 +84,7 @@ const uz: Dict = {
     title: "AI chat", new: "Yangi chat", untitled: "Yangi suhbat", empty: "Hozircha suhbatlar yoʻq", pick: "Yangi chat boshlang yoki chapdan suhbatni tanlang.",
     placeholder: "JARVIS uchun xabar…", send: "Yuborish", stop: "Toʻxtatish", attach: "Fayl biriktirish", removeFile: "Faylni olib tashlash", retry: "Qayta urinish", rename: "Nomini oʻzgartirish", deleteConfirm: "Suhbat va uning fayllari oʻchirilsinmi?",
     thinking: "JARVIS oʻylamoqda…", cancelled: "Toʻxtatildi", truncated: "Javob uzunlik chegarasida uzildi. Qolganini olish uchun «davom et» deb yozing", failed: "Javob olinmadi", used: "Nimalardan foydalandim", tools: "Vositalar", fallbackLabel: "{{from}} xatosidan keyin zaxira model javob berdi",
+    reason: { title: "Nima notoʻgʻri?", long: "Juda uzun", wrong: "Notoʻgʻri", offTopic: "Mavzudan tashqari", other: "Boshqa sabab…", none: "Sababsiz" },
     thumbsUp: "Yaxshi javob", thumbsDown: "Yomon javob", correct: "Javobni tuzatish", correctionTitle: "Javobni tuzatish", correctionText: "Toʻgʻri javob", comment: "Izoh (ixtiyoriy)", thanks: "Rahmat, baho saqlandi",
     masked: "Pasport/JShShIR raqamlari yuborishdan oldin yashirildi (CG-1)", budgetWarning: "AI byudjeti: {{text}}", noModel: "Model hali sozlanmagan.", setupModel: "AI provayderlarini sozlash",
     fallbackTitle: "Zaxira modelga oʻtilsinmi?", fallbackText: "{{from}}: xato ({{reason}}). Bu soʻrov {{to}} ga yuborilsinmi?", fallbackCost: "Zaxira model taxminan {{ratio}} baravar qimmat.",
