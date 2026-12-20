@@ -1619,6 +1619,72 @@ def test_story_stop_stop_go_on_finishes_the_story(
     assert [m for m in said if m[0] == "assistant"] == [("assistant", kept + " …")]
 
 
+@pytest.mark.usefixtures("openai")
+@pytest.mark.parametrize(
+    "written",
+    ["Каждый день он замечал стоп стоп", "To'xt.", "Стоп.", "STOP!", "тўхта", "Хватит."],
+)
+def test_stop_through_the_speaker_works_the_first_time(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory, written: str
+) -> None:
+    # F-39, the owner's case (2026-12-20 07:42, speaker): three «Стоп» were written down together with
+    # Jarvis's own voice as one long phrase and dropped as echo; the fourth came out as «To'xt»
+    story = "Каждый день он замечал что-то новое: смех детей, шум шагов, запах дождя и света."
+    turn = [
+        *heard("Расскажи самую длинную историю."),
+        {"type": "response.created", "response": {"id": "resp_story"}},
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},  # 3 s on the phone
+        {"type": "response.output_audio_transcript.done", "transcript": story},
+        {"type": "response.done", "response": {"status": "completed", "usage": USAGE}},
+        {"type": "_delay", "seconds": 1.0},
+        *other(written, "item_stop"),
+        *heard("Продолжай."),
+    ]
+    realtime.turns = [turn]
+    ws = start(app_client, me, ws_id, language="auto")
+    ws.receive_json()
+    ws.send_bytes(HALF_SECOND)
+    asked = asked_for(realtime, 2)  # the story and its continuation, nothing said to «стоп»
+    assert "heard it up to the words" in asked[-1]
+    ws.send_json({"type": "end"})
+    end, _ = events(ws, "end")
+    said = chat(app_client, me, ws_id, str(end[-1]["conversation_id"]))
+    users = [m[1] for m in said if m[0] == "user"]
+    assert users[1] == (written if len(written.split()) <= 3 else "Стоп.")  # his echo is not shown
+    assert users[2] == "Продолжай."
+    assert len([m for m in said if m[0] == "assistant"]) == 1  # the heard part of the story only
+
+
+@pytest.mark.usefixtures("openai")
+def test_stop_said_by_jarvis_himself_does_not_stop_him(
+    app_client: TestClient, me: Device, ws_id: str, realtime: FakeRealtimeFactory
+) -> None:
+    turn = [
+        *heard("Расскажи про поезд."),
+        {"type": "response.created", "response": {"id": "resp_train"}},
+        {"type": "response.output_audio.delta", "delta": b64(LONG_ANSWER)},
+        {"type": "response.output_audio_transcript.done", "transcript": "Поезд сделал стоп у станции."},
+        {"type": "response.done", "response": {"status": "completed", "usage": USAGE}},
+        {"type": "_delay", "seconds": 0.5},
+        *other("Сделал стоп у станции.", "item_echo"),
+    ]
+    seen, said = talk_once(app_client, me, ws_id, turn, realtime)
+    assert [e["type"] for e in seen].count("interrupt") == 1  # only before the question
+    assert "trim" not in [e["type"] for e in seen]
+    assert [m for m in said if m[0] == "user"] == [("user", "Расскажи про поезд.")]
+
+
+@pytest.mark.parametrize(
+    ("heard_words", "found"),
+    [("Стоп", "Стоп"), ("To'xt.", "To'xt"), ("тўхта", "тўхта"), ("STOP!", "STOP"), ("Хватит", "Хватит"),
+     ("Стой!", "Стой"), ("И вот стоп стоп", "стоп"), ("Стол", ""), ("стоит", ""), ("step", ""),
+     ("Нет.", "")],
+)  # fmt: skip
+def test_stop_found_in_any_language_and_spelling(heard_words: str, found: str) -> None:
+    assert talk_svc.stop_found(heard_words) == found
+    assert talk_svc.stop_found(heard_words, f"он сказал {found} и ушёл") == ""  # his own word
+
+
 @pytest.mark.parametrize(
     ("heard_words", "stop"),
     [("Stop.", True), ("Стоп, стоп!", True), ("Джарвис, хватит.", True), ("To'xta.", True),
