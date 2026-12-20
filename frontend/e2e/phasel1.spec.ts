@@ -51,11 +51,20 @@ test("two answers rated 👎 in the chat", async () => {
   await page.getByRole("button", { name: "+ Новый чат" }).first().click();
   for (const [index, text] of ["Расскажи про отчёт по продажам", "Расскажи про отчёт по расходам"].entries()) {
     await composer().fill(text);
+    // F-43: on a phone the field and «Отправить» stay inside the screen.
+    const send = await page.getByRole("button", { name: "Отправить" }).boundingBox();
+    expect(send && send.x + send.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     await page.getByRole("button", { name: "Отправить" }).click();
     await expect(assistant()).toHaveCount(index + 1);
     const reply = assistant().nth(index);
     await expect(reply).toContainText("синтетический ответ");
     await reply.getByRole("button", { name: "Плохой ответ" }).click();
+    // F-44: 👎 asks what was wrong; nothing is saved until a reason (or «Без причины») is chosen.
+    const reasons = reply.getByTestId("feedback-reasons");
+    await expect(reasons).toContainText("Что не так?");
+    await expect(reply.getByRole("button", { name: "Плохой ответ" })).toHaveAttribute("aria-pressed", "false");
+    await reasons.getByRole("button", { name: index === 0 ? "Слишком длинно" : "Без причины" }).click();
+    await expect(reasons).toHaveCount(0);
     await expect(reply.getByRole("button", { name: "Плохой ответ" })).toHaveAttribute("aria-pressed", "true");
   }
 });

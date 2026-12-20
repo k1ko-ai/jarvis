@@ -77,11 +77,13 @@ def system_prompt(
     summary: str | None,
     truncated: bool,
     memory_block: str | None = None,
+    rules_block: str | None = None,
 ) -> str:
     now = datetime.now(ZoneInfo(timezone))
-    lines = [
-        profile.instructions_md.strip(),
-        "",
+    lines = [profile.instructions_md.strip(), ""]
+    if rules_block:  # L-1: the owner's accepted rules are instructions, so they sit with the instructions
+        lines += [rules_block, ""]
+    lines += [
         "## Current context",
         f"- Local time: {now.isoformat(timespec='minutes')} ({timezone}), {now.strftime('%A')}.",
         f"- Workspace: {workspace.name}.",

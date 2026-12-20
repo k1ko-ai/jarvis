@@ -524,6 +524,13 @@ def test_an_accepted_rule_goes_with_every_answer_in_personal_only(
     # An unrelated question still gets the rule: it is not found by the question's words.
     system = system_of_next_answer(ws_id, "Какая погода завтра?")
     assert "<learned_rules>" in system and rule in system
+    # L1-2: the rule is a binding instruction next to the agent's own, not a line of reference memory,
+    # even when the question's words recall it.
+    system = system_of_next_answer(ws_id, "Отвечай владельцу коротко: расскажи про Хиву")
+    assert system.index("</learned_rules>") < system.index("## Current context")
+    assert "binding instructions" in system and "override the default style" in system
+    assert "at most 3 sentences of plain text" in system
+    assert system.count(rule) == 1 and "\n</memory>" not in system
     clients = app_client.post(
         "/api/v1/workspaces", json={"name": "Клиенты-тест", "contains_client_pii": True}, headers=me.headers
     ).json()["id"]

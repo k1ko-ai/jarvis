@@ -301,6 +301,9 @@ function FeedbackBar({ message }: { message: ChatMessage }) {
   const [correcting, setCorrecting] = useState(false);
   const [corrected, setCorrected] = useState(message.content);
   const [comment, setComment] = useState("");
+  // F-44: 👎 first asks what was wrong; one feedback goes with the reason (it is the learning signal's note)
+  const [asking, setAsking] = useState(false);
+  const [ownReason, setOwnReason] = useState<string | null>(null);
 
   const rate = async (kind: FeedbackKind, extra: { comment?: string; corrected_text?: string } = {}) => {
     try {
@@ -308,15 +311,35 @@ function FeedbackBar({ message }: { message: ChatMessage }) {
       await queryClient.invalidateQueries({ queryKey: ["messages"] });
       toast.show(t("chat.thanks"), "ok");
       setCorrecting(false);
+      setAsking(false);
+      setOwnReason(null);
     } catch (error) {
       toast.error(error);
     }
   };
+  const reasons = ["long", "wrong", "offTopic"] as const;
   return (
     <div className="msg__feedback">
       <button type="button" className={`icon-btn${message.feedback === "thumbs_up" ? " is-on" : ""}`} aria-label={t("chat.thumbsUp")} title={t("chat.thumbsUp")} aria-pressed={message.feedback === "thumbs_up"} onClick={() => void rate("thumbs_up")}>👍︎</button>
-      <button type="button" className={`icon-btn${message.feedback === "thumbs_down" ? " is-on" : ""}`} aria-label={t("chat.thumbsDown")} title={t("chat.thumbsDown")} aria-pressed={message.feedback === "thumbs_down"} onClick={() => void rate("thumbs_down")}>👎︎</button>
+      <button type="button" className={`icon-btn${message.feedback === "thumbs_down" ? " is-on" : ""}`} aria-label={t("chat.thumbsDown")} title={t("chat.thumbsDown")} aria-pressed={message.feedback === "thumbs_down"} aria-expanded={asking} onClick={() => setAsking((open) => !open)}>👎︎</button>
       <button type="button" className={`icon-btn${message.feedback === "correction" ? " is-on" : ""}`} aria-label={t("chat.correct")} title={t("chat.correct")} onClick={() => setCorrecting(true)}>✎</button>
+      {asking && (
+        <div className="msg__reasons" role="group" aria-label={t("chat.reason.title")} data-testid="feedback-reasons">
+          <span className="small muted">{t("chat.reason.title")}</span>
+          {reasons.map((key) => (
+            <button key={key} type="button" className="chip" onClick={() => void rate("thumbs_down", { comment: t(`chat.reason.${key}`) })}>{t(`chat.reason.${key}`)}</button>
+          ))}
+          {ownReason === null ? (
+            <button type="button" className="chip" onClick={() => setOwnReason("")}>{t("chat.reason.other")}</button>
+          ) : (
+            <span className="msg__reason-own">
+              <input aria-label={t("chat.reason.other")} value={ownReason} onChange={(e) => setOwnReason(e.target.value)} maxLength={4000} autoFocus />
+              <button type="button" className="btn btn--small btn--primary" disabled={!ownReason.trim()} onClick={() => void rate("thumbs_down", { comment: ownReason.trim() })}>{t("app.save")}</button>
+            </span>
+          )}
+          <button type="button" className="chip" onClick={() => void rate("thumbs_down")}>{t("chat.reason.none")}</button>
+        </div>
+      )}
       {correcting && (
         <Modal
           title={t("chat.correctionTitle")}
@@ -489,7 +512,7 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
         {runningRunId ? (
           <button type="button" className="btn btn--danger" onClick={() => void cancelRun(runningRunId).catch(onError)}>■ {t("chat.stop")}</button>
         ) : (
-          <button type="submit" className="btn btn--primary" disabled={!text.trim() || sending || uploading || unreachable} title={unreachable ? t("offline.needsLaptop") : undefined}>{t("chat.send")}</button>
+          <button type="submit" className="btn btn--primary composer__send" aria-label={t("chat.send")} disabled={!text.trim() || sending || uploading || unreachable} title={unreachable ? t("offline.needsLaptop") : undefined}><span className="composer__send-icon" aria-hidden="true">➤</span><span className="composer__send-text">{t("chat.send")}</span></button>
         )}
       </div>
       {unsure && <p id="voice-unsure" className="composer__hint small warn" role="status">{t("voice.unsure")}</p>}

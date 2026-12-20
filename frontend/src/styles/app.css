@@ -244,7 +244,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .msg__used summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .msg__used .kv { margin-top: 4px; }
 .msg__fallback { color: var(--warn); margin-top: 6px; }
-.msg__feedback { display: flex; gap: 2px; }
+.msg__feedback { display: flex; flex-wrap: wrap; gap: 2px; }
 .msg__feedback .icon-btn { font-size: 16px; }
 .msg__feedback .is-on { color: var(--accent); border-color: var(--accent-dim); }
 .md { display: grid; gap: 8px; min-width: 0; }
@@ -259,9 +259,15 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .composer__files { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .composer__files .chip { display: inline-flex; align-items: center; gap: 4px; cursor: default; padding-right: 0; }
 .composer__row { display: flex; gap: 8px; align-items: flex-end; }
-.composer__input { flex: 1; min-width: 120px; min-height: var(--tap); max-height: 200px; resize: none; field-sizing: content; }
+.composer__row > * { flex-shrink: 0; }
+.composer__send-icon { display: none; }
+/* F-43: the field gives way first, so «Отправить» always stays on screen */
+.composer__input { flex: 1 1 auto; min-width: 0; min-height: var(--tap); max-height: 200px; resize: none; field-sizing: content; }
 .composer__input--unsure { border-color: var(--warn); box-shadow: 0 0 0 2px #E0A43A44; }
 .composer__hint { margin: 6px 0 0; }
+.msg__reasons { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.msg__reason-own { display: inline-flex; gap: 6px; align-items: center; }
+.msg__reason-own input { min-width: 0; width: 180px; }
 /* Phase 3V: push-to-talk and read aloud */
 .mic { position: relative; display: inline-flex; align-items: center; gap: 6px; }
 /* timer, «Распознаю…» and errors float above the buttons so the input keeps its width on a phone */
@@ -297,6 +303,10 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   /* The page must not scroll under the chat: both safe areas come off its height (F-8). */
   .chat-page { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 160px - var(--bottombar-h) - var(--safe-top) - var(--safe-bottom)); }
   .composer { padding-bottom: 10px; } /* the bottom bar already keeps clear of the home indicator */
+  .composer__row { gap: 4px; }
+  .composer__send { padding: 0 14px; }
+  .composer__send-icon { display: inline; }
+  .composer__send-text { display: none; }
   .chat-page--open .chat-list { display: none; }
   .chat-page:not(.chat-page--open) .chat-thread { display: none; }
   .chat-thread__back { display: inline-grid; }

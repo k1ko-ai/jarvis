@@ -333,12 +333,10 @@ class ChatRunner:
         notice = await self._explicit_memory(workspace, user_message, flags)
         if notice is None:
             notice = await self._memory_command(workspace.id, user_message)
-        memory_block = await self._recall(workspace.id, user_message.content)
+        rules, rule_ids = await self._learned_rules(workspace)
+        memory_block = await self._recall(workspace.id, user_message.content, exclude=rule_ids)
         if notice:
             memory_block = "\n".join(part for part in (memory_block, notice) if part)
-        rules = await self._learned_rules(workspace)
-        if rules:
-            memory_block = "\n\n".join(part for part in (rules, memory_block) if part)
 
         window = int(ctx_builder.context_tokens(target.params) * ctx_builder.HISTORY_SHARE)
         past, truncated, _total = await ctx_builder.history(session, conversation, user_message.id, window)
@@ -352,6 +350,7 @@ class ChatRunner:
             conversation.summary,
             truncated,
             memory_block,
+            rules,
         )
         tools = tools_for(json.loads(agent.allowed_tools_json), agent.max_level)
         tool_ctx = ToolContext(
@@ -534,15 +533,16 @@ class ChatRunner:
             f"the button: do not claim otherwise. Entries:\n{lines}</memory_notice>"
         )
 
-    async def _learned_rules(self, workspace: Workspace) -> str | None:
-        """L-1: the rules the owner accepted go with every answer in Personal."""
+    async def _learned_rules(self, workspace: Workspace) -> tuple[str | None, set[str]]:
+        """L-1: the rules the owner accepted go with every answer in Personal, with their memory ids."""
         try:
-            return await learned_rules.block(self.session, self.memory, workspace)
+            items = await learned_rules.active(self.session, self.memory, workspace)
+            return learned_rules.render(items, self.memory), {item.id for item in items}
         except Exception as exc:  # a failed read must never block the reply
             log.warning("learned_rules_failed", error_type=type(exc).__name__)
-            return None
+            return None, set()
 
-    async def _recall(self, workspace_id: str, query: str) -> str | None:
+    async def _recall(self, workspace_id: str, query: str, exclude: set[str] | None = None) -> str | None:
         if self.memory is None:
             return None
         try:
@@ -553,6 +553,8 @@ class ChatRunner:
             with contextlib.suppress(Exception):
                 await self.session.rollback()
             return None
+        # An accepted rule is already given as an instruction; as a memory line it would read as data.
+        hits = [hit for hit in hits if hit.item.id not in (exclude or set())]
         self.memory_used = [hit.item.id for hit in hits]
         return format_block(hits) if hits else None
 

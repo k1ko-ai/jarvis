@@ -82,6 +82,7 @@ const en = {
     title: "AI Chat", new: "New chat", untitled: "New conversation", empty: "No conversations yet", pick: "Start a new chat or pick one on the left.",
     placeholder: "Message JARVIS…", send: "Send", stop: "Stop", attach: "Attach file", removeFile: "Remove file", retry: "Retry", rename: "Rename", deleteConfirm: "Delete this conversation and its files?",
     thinking: "JARVIS is thinking…", cancelled: "Stopped", truncated: "Reply cut off at the length limit. Write \"continue\" to get the rest", failed: "Reply failed", used: "What I used", tools: "Tools", fallbackLabel: "Answered by a backup model after an error of {{from}}",
+    reason: { title: "What was wrong?", long: "Too long", wrong: "Wrong", offTopic: "Off topic", other: "Other reason…", none: "No reason" },
     thumbsUp: "Good answer", thumbsDown: "Bad answer", correct: "Correct the answer", correctionTitle: "Correct the answer", correctionText: "Correct answer", comment: "Comment (optional)", thanks: "Thanks, feedback saved",
     masked: "Passport/PINFL numbers were masked before sending (CG-1)", budgetWarning: "AI budget: {{text}}", noModel: "No model is set up yet.", setupModel: "Set up AI providers",
     fallbackTitle: "Switch to the backup model?", fallbackText: "{{from}} failed ({{reason}}). Send this request to {{to}}?", fallbackCost: "The backup model costs about {{ratio}}× more.",
