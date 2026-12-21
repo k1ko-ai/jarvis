@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Budget } from "../api/types";
+import { usd } from "../lib/format";
 
 /** Spend against a limit; shared by the dashboard widget and the AI providers page. */
 export function BudgetMeter({ budget }: { budget: Budget }) {
@@ -11,7 +12,7 @@ export function BudgetMeter({ budget }: { budget: Budget }) {
         <span style={{ width: `${percent}%` }} />
       </div>
       <span className="small muted">
-        ${budget.spent_usd.toFixed(2)} {budget.limit_usd !== null ? `/ $${budget.limit_usd.toFixed(2)}` : `(${t("ai.noLimit")})`} · {t(`ai.states.${budget.state}`)}
+        ${usd(budget.spent_usd)} {budget.limit_usd !== null ? `/ $${usd(budget.limit_usd)}` : `(${t("ai.noLimit")})`} · {t(`ai.states.${budget.state}`)}
       </span>
     </div>
   );
