@@ -114,3 +114,14 @@ def wait_until(predicate: Any, timeout: float = 5.0) -> None:
             return
         time.sleep(0.01)
     raise AssertionError("condition not reached in time")
+
+
+def wait_follow_up_done(client: TestClient, timeout: float = 10.0) -> None:
+    """Wait until every chat run has finished its follow-up work too.
+
+    ``wait_reply`` returns once the reply is saved, but the run then still looks for something
+    to remember in the owner's message (memory extraction, role ``fast``). A test that sets the
+    ``fast`` role right after the chat must wait for that first, or a late extraction can use it.
+    """
+    runs = client.app.state.runtime.runs  # type: ignore[attr-defined]
+    wait_until(lambda: not runs._runs, timeout)
