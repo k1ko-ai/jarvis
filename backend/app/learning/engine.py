@@ -92,12 +92,12 @@ FORBIDDEN_TOPICS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             "key",
             r"\bключ(?:а|у|ом|е|и|ей|ам|ами|ах)?\b|\bapi[\s-]?keys?\b|\bkeys?\b"
             + _KEY_NOT
-            + r"|\bkalit\b(?!\s+so)",
+            + r"|\bkalit(?!\s+so['‘’ʻ`]?z)\w*",
         ),
         ("token", r"\bтокен\w*|\btokens?\b"),
         ("secret", r"\bсекрет\w*|\bsecrets?\b|\bmaxfiy\w*"),
         ("access", r"\bправ\w*\s+доступа\b|\bразрешени\w*|\bполномоч\w*|\bpermissions?\b|\bruxsat\w*"),
-        ("security", r"\bбезопасн\w*|\bsecurity\b|\bxavfsiz\w*|\bшифров\w*|\bзашифр\w*|\bencrypt\w*"),
+        ("security", r"\b(?:не)?безопасн\w*|\bsecurity\b|\bxavfsiz\w*|\bшифров\w*|\bзашифр\w*|\bencrypt\w*"),
         ("emergency_stop", r"\bаварийн\w*|\bkill.?switch\b"),
         ("budget", r"\bбюджет\w*|\bлимит\w*|\bbudgets?\b"),
     )
@@ -106,6 +106,8 @@ FORBIDDEN_TOPICS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 
 def forbidden(text: str) -> tuple[str, str] | None:
     """(the subject, the word found) when ``text`` touches a forbidden subject."""
+    # «api_key», «access_token»: the underscore joins words, so it counts as a space.
+    text = text.replace("_", " ")
     for name, pattern in FORBIDDEN_TOPICS:
         match = pattern.search(text)
         if match:
