@@ -3,10 +3,34 @@ import { useTranslation } from "react-i18next";
 import { api } from "../api/client";
 import type { AuditEntry, Page } from "../api/types";
 import i18n from "../i18n";
-import { useFormatDate } from "../lib/format";
+import { useFormatDate, usd } from "../lib/format";
 
 export function auditLabel(action: string): string {
   return i18n.t(`audit.${action.replace(/\./g, "_")}`, { defaultValue: action });
+}
+
+interface Dropped { reason: string; subject?: string; word?: string }
+
+/** A learning run in the Journal (D-64): its result, how many signals, the limit when it refused,
+ *  and every card the checks dropped with the reason (which check, and the word it found); no rule text. */
+export function learningRun(data: Record<string, unknown>): string {
+  const parts = [i18n.t(`learning.runResult.${String(data.status)}`, { count: Number(data.proposals ?? 0), code: data.error_code ?? "—" })];
+  if (data.status === "ok") parts.push(i18n.t("learning.runSignals", { count: Number(data.signals ?? 0) }));
+  if (typeof data.limit_usd === "number") {
+    parts.push(i18n.t("learning.runLimit", { limit: usd(data.limit_usd), spent: usd(Number(data.spent_usd ?? 0)) }));
+  }
+  const dropped = Array.isArray(data.dropped) ? (data.dropped as Dropped[]) : [];
+  if (dropped.length) {
+    const why = dropped.map((d) =>
+      i18n.t(`learning.dropped.${d.reason}`, {
+        subject: d.subject ? i18n.t(`learning.forbiddenSubject.${d.subject}`, { defaultValue: d.subject }) : "",
+        word: d.word ?? "",
+        defaultValue: d.reason,
+      }),
+    );
+    parts.push(`${i18n.t("learning.droppedTitle")}: ${why.join("; ")}`);
+  }
+  return parts.join(" · ");
 }
 
 function summary(entry: AuditEntry): string {
@@ -18,9 +42,7 @@ function summary(entry: AuditEntry): string {
     const signals = Array.isArray(data.signals) ? data.signals.length : 0;
     return `${typeof data.title === "string" ? data.title : entry.target ?? ""} · ${i18n.t("learning.fromSignals", { count: signals })}`;
   }
-  if (entry.action === "learning.run" && typeof data.status === "string") {
-    return i18n.t(`learning.runResult.${data.status}`, { count: Number(data.proposals ?? 0), code: data.error_code ?? "—" });
-  }
+  if (entry.action === "learning.run" && typeof data.status === "string") return learningRun(data);
   if (typeof data.name === "string") return data.name;
   if (typeof data.device_name === "string") return data.device_name;
   if (typeof data.to === "string") return data.to;

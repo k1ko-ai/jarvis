@@ -49,3 +49,8 @@ export function formatUptime(seconds: number): string {
   const m = Math.floor((seconds % 3600) / 60);
   return h ? `${h}h ${m}m` : `${m}m`;
 }
+
+/** Dollars: cents, or four places below one cent, so a small real spend never shows as $0.00 (D-64). */
+export function usd(value: number): string {
+  return value > 0 && value < 0.01 ? value.toFixed(4) : value.toFixed(2);
+}

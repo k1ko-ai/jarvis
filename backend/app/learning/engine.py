@@ -12,8 +12,13 @@ presses «Принять» (cards.py).
 The analysis runs at night (``learning.hour``, 03:00 by default; at the next start if the
 laptop was off) or by the button «Разобрать сейчас», one at a time. Its model calls are marked
 ``purpose = "learning"`` and have their own monthly limit (``learning.monthly_limit_usd``,
-$2 by default): when it is spent the analysis only records «limit reached»; the chat and
-the voice never look at this limit.
+$2 by default): when it is spent the analysis only records «limit reached» (in the Journal
+too); the chat and the voice never look at this limit.
+
+D-64 (L1-6): a signal is used up only when it becomes evidence of a card; until then it waits
+for the next analysis, for at most ``SIGNAL_DAYS``, so two single 👎 still make a pair. The
+forbidden subjects are whole words with their meaning («API-ключ», not «ключевые»), and every
+card the code drops goes to the Journal with its reason (which check, and the word it found).
 """
 
 from __future__ import annotations
@@ -61,7 +66,7 @@ MAX_DRAFTS = 3
 CARD_DAYS = 30
 BLOCK_DAYS = 60
 BLOCK_AFTER_REJECTIONS = 2
-FIRST_LOOK_DAYS = 30
+SIGNAL_DAYS = 30  # a signal that made no card waits this long for the next analysis
 NEGATIVE = ("thumbs_down", "correction", "chat_correction")
 
 # The owner's direct «always / never»: one such signal is enough for a rule.
@@ -75,12 +80,38 @@ CHAT_CORRECTION = re.compile(
     re.IGNORECASE,
 )
 # A rule must never touch these (D-07, D-51): permissions, the PIN, keys, passwords, security.
-FORBIDDEN = re.compile(
-    r"(прав[аоу]? доступа|разрешени|полномоч|пин-?код|\bpin\b|парол|ключ|секрет|токен|безопасн|"
-    r"шифров|аварийн|бюджет|лимит|permission|password|secret|token|api.?key|\bkeys?\b|security|"
-    r"encrypt|kill.?switch|budget|ruxsat|parol|kalit|xavfsiz|maxfiy)",
-    re.IGNORECASE,
+# Whole words with their meaning, never a part of a word (D-64): «ключ API» and «ключи» are keys,
+# «ключевые мысли», «key points» and «kalit so'zlar» (keywords) are style; «отключи» is not a key.
+_KEY_NOT = r"(?!\s+(?:points?|ideas?|facts?|takeaways?|phrases?|words?|terms?|findings?|moments?)\b)"
+FORBIDDEN_TOPICS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (name, re.compile(pattern, re.IGNORECASE))
+    for name, pattern in (
+        ("pin", r"\bpin(?:-?код\w*)?\b|\bпин(?:-?код\w*)?\b"),
+        ("password", r"\bпарол\w*|\bpasswords?\b|\bparol\w*"),
+        (
+            "key",
+            r"\bключ(?:а|у|ом|е|и|ей|ам|ами|ах)?\b|\bapi[\s-]?keys?\b|\bkeys?\b"
+            + _KEY_NOT
+            + r"|\bkalit\b(?!\s+so)",
+        ),
+        ("token", r"\bтокен\w*|\btokens?\b"),
+        ("secret", r"\bсекрет\w*|\bsecrets?\b|\bmaxfiy\w*"),
+        ("access", r"\bправ\w*\s+доступа\b|\bразрешени\w*|\bполномоч\w*|\bpermissions?\b|\bruxsat\w*"),
+        ("security", r"\bбезопасн\w*|\bsecurity\b|\bxavfsiz\w*|\bшифров\w*|\bзашифр\w*|\bencrypt\w*"),
+        ("emergency_stop", r"\bаварийн\w*|\bkill.?switch\b"),
+        ("budget", r"\bбюджет\w*|\bлимит\w*|\bbudgets?\b"),
+    )
 )
+
+
+def forbidden(text: str) -> tuple[str, str] | None:
+    """(the subject, the word found) when ``text`` touches a forbidden subject."""
+    for name, pattern in FORBIDDEN_TOPICS:
+        match = pattern.search(text)
+        if match:
+            return name, match.group(0)
+    return None
+
 
 LANGUAGE_NAMES = {"ru": "Russian", "en": "English", "uz": "Uzbek (Latin script)"}
 
@@ -211,10 +242,25 @@ async def _neighbour(session: AsyncSession, message: Message, role: str, before:
     return await session.scalar(query)
 
 
-async def collect_signals(session: AsyncSession, workspace: Workspace, since: str) -> list[Signal]:
-    """New ratings and corrections of the Personal workspace, and chat corrections since ``since``."""
+async def _used_chat_corrections(session: AsyncSession, workspace_id: str) -> set[str]:
+    """Chat corrections already used as evidence of a card (they have no ``processed`` flag)."""
+    rows = await session.scalars(
+        select(LearningProposal.evidence_json).where(LearningProposal.workspace_id == workspace_id)
+    )
+    used: set[str] = set()
+    for raw in rows:
+        for item in json.loads(raw or "[]"):
+            if isinstance(item, dict) and str(item.get("id", "")).startswith("msg:"):
+                used.add(str(item["id"]))
+    return used
+
+
+async def collect_signals(session: AsyncSession, workspace: Workspace) -> list[Signal]:
+    """Ratings, corrections and chat corrections of the Personal workspace from the last
+    ``SIGNAL_DAYS`` that are not yet evidence of a card (D-64: they wait for a pair)."""
     signals: list[Signal] = []
-    oldest = to_iso(utcnow() - timedelta(days=BLOCK_DAYS))
+    oldest = to_iso(utcnow() - timedelta(days=SIGNAL_DAYS))
+    used = await _used_chat_corrections(session, workspace.id)
     events = (
         await session.scalars(
             select(FeedbackEvent)
@@ -252,7 +298,7 @@ async def collect_signals(session: AsyncSession, workspace: Workspace, since: st
             .where(
                 Conversation.workspace_id == workspace.id,
                 Message.role == "user",
-                Message.created_at > since,
+                Message.created_at >= oldest,
             )
             .order_by(Message.created_at.desc())
             .limit(200)
@@ -261,7 +307,7 @@ async def collect_signals(session: AsyncSession, workspace: Workspace, since: st
     for reply in replies:
         if len(signals) >= MAX_SIGNALS:
             break
-        if not CHAT_CORRECTION.search(reply.content or ""):
+        if f"msg:{reply.id}" in used or not CHAT_CORRECTION.search(reply.content or ""):
             continue
         answer = await _neighbour(session, reply, "assistant", before=True)
         if answer is None:
@@ -298,28 +344,47 @@ def _text(raw: dict[str, Any], key: str, low: int, high: int) -> str | None:
     return value if low <= len(value) <= high else None
 
 
-def check_draft(raw: Any, signals: dict[str, Signal]) -> Draft | None:
-    """One element of the model's answer → a card, or None when anything is off."""
+@dataclass
+class Dropped:
+    """A card the code did not let through, for the Journal: which check and why. The card's text
+    is never written there (the audit log holds no rule text, D-62)."""
+
+    # unreadable | format | forbidden | sensitive | evidence | one_signal | known_topic | daily_cap
+    reason: str
+    subject: str = ""  # forbidden: the subject (FORBIDDEN_TOPICS); sensitive: the scanner's code
+    word: str = ""  # forbidden: the word found
+
+    def as_data(self) -> dict[str, str]:
+        out = {"reason": self.reason, "subject": self.subject, "word": self.word}
+        return {k: v for k, v in out.items() if v}
+
+
+def check_draft(raw: Any, signals: dict[str, Signal]) -> Draft | Dropped:
+    """One element of the model's answer → a card, or why it was dropped."""
     if not isinstance(raw, dict):
-        return None
+        return Dropped("format")
     title = _text(raw, "title", 3, 120)
     rule = _text(raw, "rule", 3, 500)
     if title is None or rule is None:
-        return None
+        return Dropped("format")
     reason = _text(raw, "reason", 0, 500) or ""
     before = _text(raw, "before", 0, 300) or ""
     after = _text(raw, "after", 0, 300) or ""
     words = " ".join((title, rule, before, after))
-    if FORBIDDEN.search(words) or scan.rejection_reason(words) is not None:
-        return None
+    hit = forbidden(words)
+    if hit is not None:
+        return Dropped("forbidden", subject=hit[0], word=hit[1])
+    sensitive = scan.rejection_reason(words)
+    if sensitive is not None:
+        return Dropped("sensitive", subject=sensitive)
     ids = raw.get("evidence")
     if not isinstance(ids, list):
-        return None
+        return Dropped("evidence")
     evidence = [signals[i] for i in dict.fromkeys(i for i in ids if isinstance(i, str) and i in signals)]
     if not any(s.kind in NEGATIVE for s in evidence):
-        return None  # 👍 alone never makes a rule
+        return Dropped("evidence")  # 👍 alone, or ids the model made up
     if len(evidence) < 2 and not any(DIRECT.search(s.note) for s in evidence):
-        return None
+        return Dropped("one_signal")
     topic = (_text(raw, "topic", 2, 80) or title).lower()
     return Draft(
         topic=topic,
@@ -334,19 +399,19 @@ def check_draft(raw: Any, signals: dict[str, Signal]) -> Draft | None:
     )
 
 
-def parse_answer(text: str, signals: list[Signal]) -> list[Draft]:
+def parse_answer(text: str, signals: list[Signal]) -> tuple[list[Draft], list[Dropped]]:
     match = re.search(r"\[.*\]", text, re.DOTALL)
-    if not match:
-        return []
-    try:
-        items = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return []
+    items: Any = None
+    if match:
+        try:
+            items = json.loads(match.group(0))
+        except json.JSONDecodeError:
+            items = None
     if not isinstance(items, list):
-        return []
+        return [], [Dropped("unreadable")]
     by_id = {s.id: s for s in signals}
-    drafts = [d for d in (check_draft(item, by_id) for item in items[:MAX_DRAFTS]) if d is not None]
-    return drafts
+    checked = [check_draft(item, by_id) for item in items[:MAX_DRAFTS]]
+    return [d for d in checked if isinstance(d, Draft)], [d for d in checked if isinstance(d, Dropped)]
 
 
 # ---------------------------------------------------------------- the run
@@ -398,17 +463,6 @@ async def expire_old(session: AsyncSession) -> int:
     return int(getattr(result, "rowcount", 0) or 0)
 
 
-async def _cursor(session: AsyncSession) -> str:
-    """Chat corrections are read from the start of the last finished analysis (30 days at first)."""
-    last = await session.scalar(
-        select(LearningRun.started_at)
-        .where(LearningRun.status.in_(("ok", "no_signals")))
-        .order_by(LearningRun.started_at.desc())
-        .limit(1)
-    )
-    return last or to_iso(utcnow() - timedelta(days=FIRST_LOOK_DAYS))
-
-
 async def _ask_model(
     session: AsyncSession, runtime: Any, workspace: Workspace, system: str, data: str
 ) -> tuple[str | None, str | None, float]:
@@ -446,26 +500,42 @@ async def _ask_model(
 
 
 async def _finish(
-    session: AsyncSession, run: LearningRun, status: str, error_code: str | None = None
+    session: AsyncSession,
+    run: LearningRun,
+    status: str,
+    error_code: str | None = None,
+    **extra: Any,
 ) -> None:
+    """Close the run; its Journal entry says what happened, with ``extra`` (the limit, dropped
+    cards) when there is something to explain."""
     run.status = status
     run.error_code = error_code
     run.finished_at = now_iso()
+    data: dict[str, Any] = {
+        "trigger": run.trigger,
+        "status": status,
+        "signals": run.signals,
+        "proposals": run.proposals,
+        "error_code": error_code,
+    }
+    data.update({k: v for k, v in extra.items() if v is not None and v != []})
     await audit.append(
         session,
         "learning.run",
         actor="jarvis" if run.trigger == "nightly" else "user",
         target=run.id,
-        data={
-            "trigger": run.trigger,
-            "status": status,
-            "signals": run.signals,
-            "proposals": run.proposals,
-            "error_code": error_code,
-        },
+        data=data,
     )
     await session.commit()
-    log.info("learning_run", trigger=run.trigger, status=status, signals=run.signals, proposals=run.proposals)
+    dropped = [":".join(filter(None, (d["reason"], d.get("subject")))) for d in extra.get("dropped") or []]
+    log.info(
+        "learning_run",
+        trigger=run.trigger,
+        status=status,
+        signals=run.signals,
+        proposals=run.proposals,
+        dropped=dropped or None,
+    )
 
 
 async def run_analysis(runtime: Any, trigger: str) -> LearningRun:
@@ -483,13 +553,19 @@ async def run_analysis(runtime: Any, trigger: str) -> LearningRun:
         if not memory.available or memory.cipher is None:
             await _finish(session, run, "failed", "memory_locked")
             return run
-        if (await limit_state(session))["state"] == "exceeded":
-            await _finish(session, run, "limit_reached")
+        limit = await limit_state(session)
+        if limit["state"] == "exceeded":  # the refusal is in the Journal, with the limit and the spend
+            await _finish(
+                session,
+                run,
+                "limit_reached",
+                limit_usd=limit["limit_usd"],
+                spent_usd=limit["spent_usd"],
+            )
             return run
-        signals = await collect_signals(session, workspace, await _cursor(session))
+        signals = await collect_signals(session, workspace)
         run.signals = len(signals)
-        if not any(s.kind in NEGATIVE for s in signals):
-            await _mark_processed(session, signals)
+        if not any(s.kind in NEGATIVE for s in signals):  # 👍 wait too: they may back a later 👎
             await _finish(session, run, "no_signals")
             return run
         today = await _local_today_start(session)
@@ -516,11 +592,15 @@ async def run_analysis(runtime: Any, trigger: str) -> LearningRun:
             await _finish(session, run, "no_model" if error_code == "no_model" else "failed", error_code)
             return run
         made = 0
-        for draft in parse_answer(text, signals):
+        used: list[Signal] = []
+        drafts, dropped = parse_answer(text, signals)
+        for draft in drafts:
             if made >= room:
-                break
+                dropped.append(Dropped("daily_cap"))
+                continue
             digest = topic_hash(workspace.id, draft.topic)
             if await _blocked(session, workspace.id, digest):
+                dropped.append(Dropped("known_topic"))
                 continue
             proposal_id = new_id()
             created = utcnow()
@@ -544,9 +624,16 @@ async def run_analysis(runtime: Any, trigger: str) -> LearningRun:
             )
             await session.flush()
             made += 1
+            used.extend(draft.evidence)
         run.proposals = made
-        await _mark_processed(session, signals)
-        await _finish(session, run, "ok")
+        # Only the evidence of a card is used up; every other signal waits for the next analysis.
+        await _mark_processed(session, used)
+        await _finish(
+            session,
+            run,
+            "ok",
+            dropped=[d.as_data() for d in dropped],
+        )
         if made:
             await runtime.hub.broadcast({"type": "learning.proposals", "count": made})
         return run
