@@ -33,7 +33,7 @@ export interface ModelEntry { id: string; display_name: string | null }
 export interface Price { in_per_mtok: number; out_per_mtok: number }
 export interface Provider {
   id: string; kind: ProviderKind; display_name: string; base_url: string | null; enabled: boolean; is_default: boolean;
-  key_set: boolean; settings: { timeout_s?: number; max_retries?: number }; pricing: Record<string, Price>;
+  key_set: boolean; key_saved_at?: string | null; settings: { timeout_s?: number; max_retries?: number }; pricing: Record<string, Price>;
   monthly_budget_usd: number | null; budget: Budget; models: ModelEntry[]; models_fetched_at: string | null;
   status: string | null; status_error: string | null; status_checked_at: string | null;
 }

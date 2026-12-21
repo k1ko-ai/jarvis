@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import i18n from "../i18n";
-import { learningRun } from "./ActivityPage";
+import { learningRun, secretChange } from "./ActivityPage";
 
 describe("a learning run in the Journal (D-64)", () => {
   beforeAll(async () => {
@@ -24,5 +24,21 @@ describe("a learning run in the Journal (D-64)", () => {
     expect(learningRun({ status: "limit_reached", proposals: 0, signals: 0, limit_usd: 0, spent_usd: 0.0016 })).toBe(
       "разбор не запущен: лимит обучения исчерпан · лимит $0.00, потрачено $0.0016",
     );
+  });
+});
+
+describe("a key change in the Journal (D-65)", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("ru");
+  });
+
+  it("names whose key changed and where, never the value", () => {
+    expect(secretChange("provider.k1ko-claude.api_key", { device_id: "01DEVICE" })).toBe(
+      "ключ провайдера k1ko-claude · в Настройках",
+    );
+    expect(secretChange("provider.open-ai.api_key", { source: "script" })).toBe("ключ провайдера open-ai · скриптом set-secret");
+    expect(secretChange("voice.azure.api_key", { device_id: "01DEVICE" })).toBe("ключ Azure Speech · в Настройках");
+    expect(secretChange("memory" + ".key", { source: "jarvis" })).toBe("ключ памяти · JARVIS при первом запуске");
+    expect(secretChange("some.token", {})).toBe("some.token");
   });
 });

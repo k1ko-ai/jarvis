@@ -94,8 +94,11 @@ function ProviderCard({ provider }: { provider: Provider }) {
         <span className={`status status--${status === "ok" ? "ok" : status === "error" ? "offline" : "degraded"}`}>
           <span className="status__dot" />{t(`ai.status.${status}`)}{provider.status_error ? ` (${provider.status_error})` : ""}
         </span>
-        <span className={provider.key_set ? "ok-text small" : "danger small"}>{provider.key_set ? t("ai.keySet") : t("ai.keyMissing")}</span>
-        {provider.status_checked_at && <span className="small muted">{formatDate(provider.status_checked_at)}</span>}
+        {/* D-65: the date next to "key saved" is when the owner saved it; the connection check has its own line */}
+        <span className={provider.key_set ? "ok-text small" : "danger small"}>
+          {provider.key_set ? t("ai.keySet") : t("ai.keyMissing")}{provider.key_set && provider.key_saved_at ? ` · ${formatDate(provider.key_saved_at)}` : ""}
+        </span>
+        {provider.status_checked_at && <span className="small muted">{t("ai.checkedAt", { date: formatDate(provider.status_checked_at) })}</span>}
       </div>
       <div className="actions-row">
         <button type="button" className="btn btn--small" disabled={!provider.key_set || mutate.isPending} onClick={() => void test()}>{t("ai.test")}</button>

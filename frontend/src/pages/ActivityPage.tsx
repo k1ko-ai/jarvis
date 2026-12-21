@@ -33,8 +33,28 @@ export function learningRun(data: Record<string, unknown>): string {
   return parts.join(" · ");
 }
 
+/** A key change in the Journal (D-65): whose key and where it was changed; never the value. */
+export function secretChange(target: string | null | undefined, data: Record<string, unknown>): string {
+  const name = target ?? "";
+  const provider = /^provider\.(.+)\.api_key$/.exec(name);
+  const voice = /^voice\.(azure|elevenlabs)\.api_key$/.exec(name);
+  const what = provider
+    ? i18n.t("secretLog.provider", { id: provider[1] })
+    : voice
+      ? i18n.t(`secretLog.${voice[1]}`)
+      : name === "memory.key"
+        ? i18n.t("secretLog.memory")
+        : name;
+  const source = typeof data.source === "string" ? data.source : data.device_id ? "settings" : null;
+  return source ? `${what} · ${i18n.t(`secretLog.source.${source}`, { defaultValue: source })}` : what;
+}
+
 function summary(entry: AuditEntry): string {
   const data = entry.data ?? {};
+  if (entry.action === "secret.set" || entry.action === "secret.delete") return secretChange(entry.target, data);
+  if (entry.action === "backup.restore" && data.memory_key === "restored") {
+    return `${entry.target ?? ""} · ${i18n.t("secretLog.memoryRestored")}`;
+  }
   if (entry.action === "task.status") return `${i18n.t(`tasks.statuses.${data.from}`)} → ${i18n.t(`tasks.statuses.${data.to}`)}`;
   if (entry.action === "settings.update" && Array.isArray(data.keys)) return data.keys.join(", ");
   // L-1: which rule, from how many signals (the rule's title comes from its card)

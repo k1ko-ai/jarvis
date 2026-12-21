@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Protocol
 
 from app.core.errors import ApiError
@@ -133,6 +135,66 @@ class KeyringSecretStore:
 
     def names(self) -> list[str]:
         return self._index()
+
+
+class ReadOnlySecretStore:
+    """The keys of the owner's JARVIS, read-only: used by a test build (D-65).
+
+    The Windows Credential Manager is shared by every JARVIS of this Windows user, so a test build
+    (a git worktree, or a copy of the data) reads the real keys to check with the real model, but
+    can never save, replace or delete them."""
+
+    writable = False
+
+    def __init__(self, inner: SecretStore, reason: str) -> None:
+        self._inner = inner
+        self.backend = inner.backend
+        self.read_only_reason = reason
+
+    def get(self, name: str) -> str | None:
+        return self._inner.get(name)
+
+    def set(self, name: str, value: str) -> None:
+        raise ApiError(
+            409,
+            "secret_store_read_only",
+            "This JARVIS is a test build: it cannot change the keys of the owner's JARVIS",
+        )
+
+    def delete(self, name: str) -> bool:
+        self.set(name, "")
+        return False
+
+    def names(self) -> list[str]:
+        return self._inner.names()
+
+
+READ_ONLY_ENV = "JARVIS_SECRETS_READ_ONLY"
+
+
+def read_only_reason(data_dir: Path, repo_root: Path, environ: Mapping[str, str] | None = None) -> str | None:
+    """Why this JARVIS must not change the shared keys, or None for the owner's JARVIS (D-65).
+
+    The owner's JARVIS runs from the main folder of the repository (``.git`` is a folder there;
+    in a git worktree it is a file) on its own data folder ``.jarvis-data``."""
+    env = os.environ if environ is None else environ
+    if env.get(READ_ONLY_ENV, "").strip().lower() in {"1", "true", "yes"}:
+        return "forced"
+    if (repo_root / ".git").is_file():
+        return "worktree"
+    if data_dir.resolve() != (repo_root / ".jarvis-data").resolve():
+        return "other_data_dir"
+    return None
+
+
+def guard_shared_store(
+    store: SecretStore, data_dir: Path, repo_root: Path, environ: Mapping[str, str] | None = None
+) -> SecretStore:
+    """The keyring is shared by all JARVIS builds of this Windows user: only the owner's may write."""
+    if store.backend != "keyring" or not store.writable:
+        return store
+    reason = read_only_reason(data_dir, repo_root, environ)
+    return store if reason is None else ReadOnlySecretStore(store, reason)
 
 
 def keyring_usable() -> bool:

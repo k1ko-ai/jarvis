@@ -10,10 +10,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text as sql
 
 from app.llm.fake import FakeLLMProvider
 from app.main import create_app
-from app.platform.secrets import MemorySecretStore
+from app.memory.crypto import KEY_SECRET_NAME
+from app.platform.secrets import MemorySecretStore, ReadOnlySecretStore
 from tests.conftest import Device, FakeClock, make_settings, pair_device
 
 SYNTHETIC_KEY = "sk-SYNTHETIC-provider-key-9f8e7d6c5b4a"
@@ -381,3 +383,84 @@ async def test_background_check_retries_soon_after_a_network_failure(
         p["id"]: p for p in app_client.get("/api/v1/providers/status", headers=me.headers).json()["providers"]
     }
     assert (status["openai"]["status"], status["openai"]["status_error"]) == ("ok", None)
+
+
+def _journal(client: TestClient, me: Device, action: str) -> list[dict[str, Any]]:
+    return list(client.get("/api/v1/audit", params={"action": action}, headers=me.headers).json()["items"])
+
+
+async def test_key_saved_shows_when_the_owner_saved_it_not_when_it_was_checked(
+    app_client: TestClient, me: Device, clock: FakeClock
+) -> None:
+    """D-65: «ключ сохранён 21 дек., 19:51» was the time of the startup check, not of a new key."""
+    from app.services.providers import check_all
+
+    add(app_client, me)
+    [saved] = [e for e in _journal(app_client, me, "secret.set") if e["target"] == "provider.openai.api_key"]
+    provider = app_client.get("/api/v1/providers", headers=me.headers).json()["items"][0]
+    assert provider["key_saved_at"] == saved["ts"]
+    runtime = app_client.app.state.runtime  # type: ignore[attr-defined]
+    async with runtime.sessionmaker() as session:
+        changed_before = await session.scalar(sql("select updated_at from providers where id = 'openai'"))
+    async with runtime.sessionmaker() as session:
+        await check_all(session, runtime.llm)
+    after = app_client.get("/api/v1/providers", headers=me.headers).json()["items"][0]
+    assert after["status"] == "ok" and after["status_checked_at"] != saved["ts"]
+    assert after["key_saved_at"] == saved["ts"]  # the check did not touch the key's date
+    async with runtime.sessionmaker() as session:
+        assert (
+            await session.scalar(sql("select updated_at from providers where id = 'openai'"))
+            == changed_before
+        )
+
+    replaced = app_client.put(
+        "/api/v1/providers/openai/key", json={"api_key": "sk-SYNTHETIC-other-key"}, headers=me.headers
+    )
+    assert replaced.status_code == 204
+    [latest, *_] = [
+        e for e in _journal(app_client, me, "secret.set") if e["target"] == "provider.openai.api_key"
+    ]
+    assert latest["data"]["device_id"] == me.device_id
+    assert (
+        app_client.get("/api/v1/providers", headers=me.headers).json()["items"][0]["key_saved_at"]
+        == latest["ts"]
+    )
+
+    assert app_client.delete("/api/v1/providers/openai/key", headers=me.headers).status_code == 204
+    [deleted] = _journal(app_client, me, "secret.delete")
+    assert deleted["target"] == "provider.openai.api_key"
+    assert app_client.get("/api/v1/providers", headers=me.headers).json()["items"][0]["key_saved_at"] is None
+
+
+def test_the_memory_key_created_on_first_start_is_in_the_journal(app_client: TestClient, me: Device) -> None:
+    [created] = [e for e in _journal(app_client, me, "secret.set") if e["target"] == KEY_SECRET_NAME]
+    assert created["actor"] == "jarvis" and created["data"] == {"source": "jarvis"}
+
+
+def test_a_test_build_reads_the_owner_keys_but_cannot_change_them(
+    data_dir: Path, clock: FakeClock, factory: FakeFactory
+) -> None:
+    """D-65: the Credential Manager is shared; a test build (worktree, copy of the data) is read-only."""
+    owner = MemorySecretStore()
+    owner.set("provider.openai.api_key", SYNTHETIC_KEY)
+    store = ReadOnlySecretStore(owner, "worktree")
+    app = create_app(make_settings(data_dir), secret_store=store, clock=clock, provider_factory=factory)
+    with TestClient(app) as client:
+        me = pair_device(client, "Laptop")
+        add(client, me, api_key=None)
+        assert client.get("/api/v1/providers", headers=me.headers).json()["items"][0]["key_set"] is True
+        assert client.post("/api/v1/providers/openai/test", headers=me.headers).json()["ok"] is True
+        assert factory.keys_seen[-1] == SYNTHETIC_KEY  # the real key is read, for checks with the real model
+
+        replace = client.put(
+            "/api/v1/providers/openai/key", json={"api_key": "sk-SYNTHETIC-other-key"}, headers=me.headers
+        )
+        delete = client.delete("/api/v1/providers/openai/key", headers=me.headers)
+        generic = client.put("/api/v1/secrets/some.token", json={"value": "SYNTHETIC"}, headers=me.headers)
+        for response in (replace, delete, generic):
+            assert response.status_code == 409
+            assert response.json()["error"]["code"] == "secret_store_read_only"
+        client.delete("/api/v1/providers/openai", headers=me.headers)  # deleting the provider keeps the key
+        assert _journal(client, me, "secret.set") == [] and _journal(client, me, "secret.delete") == []
+    assert owner.get("provider.openai.api_key") == SYNTHETIC_KEY
+    assert owner.names() == ["provider.openai.api_key"]  # no memory key written either
