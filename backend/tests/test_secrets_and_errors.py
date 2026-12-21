@@ -5,6 +5,7 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
+from app.core.errors import ApiError
 from app.main import create_app
 from app.platform.secrets import EnvSecretStore, MemorySecretStore, create_secret_store
 from tests.conftest import Device, make_settings, pair_device
@@ -105,3 +106,56 @@ def test_launch_link_goes_to_console_not_log(data_dir: Path, capsys: pytest.Capt
     for handler in logging.getLogger().handlers:
         handler.flush()
     assert code not in (data_dir / "logs" / "jarvis.log").read_text("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("layout", "environ", "reason"),
+    [
+        ("main", {}, None),  # the owner's JARVIS: main folder, its own .jarvis-data
+        ("main", {"JARVIS_SECRETS_READ_ONLY": "1"}, "forced"),
+        ("worktree", {}, "worktree"),  # a git worktree: .git is a file
+        ("copy", {}, "other_data_dir"),  # main folder, but a copy of the data
+    ],
+)
+def test_only_the_owner_jarvis_may_change_the_shared_keys(
+    tmp_path: Path, layout: str, environ: dict[str, str], reason: str | None
+) -> None:
+    """D-65: the Credential Manager is shared by every JARVIS of this Windows user."""
+    from app.platform.secrets import guard_shared_store, read_only_reason
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    if layout == "worktree":
+        (repo / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    else:
+        (repo / ".git").mkdir()
+    data_dir = tmp_path / "copy" if layout == "copy" else repo / ".jarvis-data"
+    assert read_only_reason(data_dir, repo, environ) == reason
+
+    shared = MemorySecretStore()
+    shared.backend = "keyring"  # type: ignore[misc]
+    shared.set("provider.openai.api_key", "sk-owner-SYNTHETIC")
+    store = guard_shared_store(shared, data_dir, repo, environ)
+    assert store.get("provider.openai.api_key") == "sk-owner-SYNTHETIC"
+    assert store.names() == ["provider.openai.api_key"]
+    if reason is None:
+        assert store is shared and store.writable
+        return
+    assert store.writable is False and store.backend == "keyring"
+    for change in (
+        lambda: store.set("provider.openai.api_key", "x"),
+        lambda: store.delete("provider.openai.api_key"),
+    ):
+        with pytest.raises(ApiError) as caught:
+            change()
+        assert (caught.value.status, caught.value.code) == (409, "secret_store_read_only")
+    assert shared.get("provider.openai.api_key") == "sk-owner-SYNTHETIC"
+
+
+def test_only_the_shared_keyring_is_guarded(tmp_path: Path) -> None:
+    from app.platform.secrets import guard_shared_store
+
+    memory = MemorySecretStore()  # tests and e2e: their own store, nothing shared
+    assert (
+        guard_shared_store(memory, tmp_path / "copy", tmp_path, {"JARVIS_SECRETS_READ_ONLY": "1"}) is memory
+    )

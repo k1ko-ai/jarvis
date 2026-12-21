@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import now_iso
 from app.core.errors import ApiError, not_found
-from app.db.models import ModelRole, Provider, WorkspaceProvider
+from app.db.models import AuditEntry, ModelRole, Provider, WorkspaceProvider
 from app.llm.errors import LLMError
 from app.llm.factory import secret_name
 from app.services.llm_registry import LLMRegistry
@@ -50,8 +50,20 @@ def models_of(provider: Provider) -> list[dict[str, Any]]:
     return json.loads(provider.models_json) if provider.models_json else []
 
 
+async def key_saved_at(session: AsyncSession, provider: Provider) -> str | None:
+    """When the owner last saved this provider's key, from the Journal (D-65); None when the key
+    was stored before the Journal recorded it. A connection check never changes it."""
+    return await session.scalar(
+        select(AuditEntry.ts)
+        .where(AuditEntry.action == "secret.set", AuditEntry.target == provider.secret_ref)
+        .order_by(AuditEntry.id.desc())
+        .limit(1)
+    )
+
+
 async def provider_out(session: AsyncSession, registry: LLMRegistry, provider: Provider) -> dict[str, Any]:
     provider_budget = (await budgets(session, provider))[-1]
+    key_set = registry.has_key(provider)
     return {
         "id": provider.id,
         "kind": provider.kind,
@@ -59,7 +71,8 @@ async def provider_out(session: AsyncSession, registry: LLMRegistry, provider: P
         "base_url": provider.base_url,
         "enabled": bool(provider.enabled),
         "is_default": bool(provider.is_default),
-        "key_set": registry.has_key(provider),
+        "key_set": key_set,
+        "key_saved_at": await key_saved_at(session, provider) if key_set else None,
         "settings": json.loads(provider.settings_json) if provider.settings_json else {},
         "pricing": json.loads(provider.pricing_json) if provider.pricing_json else {},
         "monthly_budget_usd": provider.monthly_budget_usd,
@@ -138,8 +151,8 @@ async def test_connection(session: AsyncSession, registry: LLMRegistry, provider
 def _mark(provider: Provider, status: str, error: str | None) -> None:
     provider.status = status
     provider.status_error = error
+    # Only the check's own time: "changed" is for the owner's edits (D-65).
     provider.status_checked_at = now_iso()
-    provider.updated_at = now_iso()
 
 
 async def refresh_role_status(session: AsyncSession) -> None:

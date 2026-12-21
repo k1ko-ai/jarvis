@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import MemoryItem
 from app.memory.crypto import KEY_SECRET_NAME, DecryptError, MemoryCipher, new_master_key
 from app.platform.secrets import SecretStore
+from app.services import audit
 
 log = structlog.get_logger("jarvis.memory")
 
@@ -34,6 +35,11 @@ async def load_cipher(session: AsyncSession, secrets: SecretStore) -> tuple[Memo
         key = new_master_key()
         secrets.set(KEY_SECRET_NAME, key)
         log.info("memory_key_created")
+        # D-65: every change of a key is in the Journal (the name, never the value).
+        await audit.append(
+            session, "secret.set", actor="jarvis", target=KEY_SECRET_NAME, data={"source": "jarvis"}
+        )
+        await session.commit()
     try:
         cipher = MemoryCipher(key)
     except ValueError:

@@ -43,7 +43,7 @@ from app.api import (
     ws,
 )
 from app.api import settings as settings_api
-from app.config import Settings, check_bind_host, load_settings
+from app.config import REPO_ROOT, Settings, check_bind_host, load_settings
 from app.core.clock import now_iso
 from app.core.errors import ApiError, install_error_handlers
 from app.db.engine import check_database, create_engine, create_sessionmaker, upgrade_database
@@ -55,7 +55,7 @@ from app.memory.embedder import Embedder, FastEmbedE5
 from app.memory.service import MemoryService
 from app.ops.logging import configure_logging
 from app.platform import get_platform
-from app.platform.secrets import SecretStore, create_secret_store
+from app.platform.secrets import SecretStore, create_secret_store, guard_shared_store
 from app.runtime import Runtime
 from app.security.auth import Clock
 from app.security.origin import OriginHostMiddleware
@@ -109,7 +109,7 @@ async def _record_restore(session: AsyncSession, state: dict[str, Any]) -> None:
         actor="jarvis",
         target=state.get("backup"),
         decision=None if state.get("ok") else "deny",
-        data={k: v for k, v in state.items() if k in ("ok", "error", "pre_restore")},
+        data={k: v for k, v in state.items() if k in ("ok", "error", "pre_restore", "memory_key")},
     )
     await session.commit()
 
@@ -184,8 +184,11 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database_path = resolved.database_path
-        secrets = secret_store or create_secret_store(
-            resolved.secret_backend, platform.default_secret_backend
+        # D-65: a test build reads the shared keys but never changes them.
+        secrets = secret_store or guard_shared_store(
+            create_secret_store(resolved.secret_backend, platform.default_secret_backend),
+            resolved.data_dir,
+            REPO_ROOT,
         )
         # A staged restore and the pre-migration copy happen before Alembic and any connection.
         restore_state = await asyncio.to_thread(backup_service.before_migrations, resolved, secrets)
@@ -228,6 +231,7 @@ def create_app(
             log_file=str(log_file),
             database_ok=check_database(database_path),
             secret_backend=runtime.secrets.backend,
+            secrets_read_only=getattr(runtime.secrets, "read_only_reason", None),
             kill_switch=runtime.kill_switch_active,
             memory_available=runtime.memory.available,
             memory_locked=runtime.memory.lock_reason,
