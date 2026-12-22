@@ -6,7 +6,8 @@
 - [Master Architecture](MASTER_ARCHITECTURE.md) — system architecture details.
 - [Phase 0 specification](PHASE_0_SPEC.md) — current foundation scope and acceptance criteria.
 - [Project structure](PROJECT_STRUCTURE.md) — target repository layout.
-- [Roadmap 0–7](ROADMAP.md) — stage order since D-67: what each stage launches, «done» criteria, dependencies, constraints.
+- [Roadmap 0–10](ROADMAP.md) — stage order since D-67 and D-72: what each stage launches, «done» criteria, dependencies, constraints.
+- [CRM DREAMS plan](PHASE_CRM_PLAN.md) — stage 1 in parts of about a week (D-72).
 - [Development roadmap](DEVELOPMENT_ROADMAP.md) — phase sequence and exit criteria.
 - [Decision log](CHANGELOG_DECISIONS.md) — accepted decisions and open gates.
 - [Blueprint alignment review](BLUEPRINT_ALIGNMENT.md) — accepted clarifications and CG-1.
