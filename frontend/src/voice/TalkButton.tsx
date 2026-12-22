@@ -48,7 +48,7 @@ export function TalkButton() {
           onClose={(conversationId) => {
             setOpen(false);
             setResume(null);
-            if (conversationId) setParams({ c: conversationId });
+            if (conversationId) setParams({ c: conversationId, w: current.id });
           }}
         />
       )}

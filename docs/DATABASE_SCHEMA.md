@@ -471,6 +471,24 @@ ALTER TABLE llm_usage ADD COLUMN purpose TEXT;  -- 'learning' у фоновых 
 
 Настройки (`settings`): `learning.enabled` (true), `learning.hour` (3), `learning.monthly_limit_usd` (2.0). Сигналы — `feedback_events` пространства Personal (`processed` = 1 после разбора) и поправки в чате («не так», «я же просил»).
 
+**L-2 (миграция `0006_profiles`, D-66), сделано.** Профили «Владелец» и «DREAMS»: каждая правка — новая версия, откат — тоже новая версия; текст полей зашифрован ключом памяти и привязан к id строки.
+
+```sql
+CREATE TABLE profile_versions (
+  id TEXT PRIMARY KEY,
+  profile TEXT NOT NULL,               -- owner | dreams | interview (черновик анкеты)
+  version INTEGER NOT NULL,            -- 1, 2, 3 … по профилю; у черновика 0
+  status TEXT NOT NULL,                -- active | superseded; у черновика draft | confirmed | discarded | expired
+  fields_enc TEXT NOT NULL,            -- {поле: текст}; у черновика {owner, dreams, step}; AES-GCM ключом памяти
+  source TEXT NOT NULL,                -- settings | interview | rollback:<версия>
+  changed_fields TEXT NOT NULL DEFAULT '[]',  -- только имена полей
+  conversation_id TEXT,
+  created_at TEXT NOT NULL, decided_at TEXT,
+  expires_at TEXT                      -- черновик: created_at + 7 дней
+);
+CREATE INDEX ix_profile_versions_profile ON profile_versions (profile, status, version);
+```
+
 ## 7. Автоматизации
 
 ```sql

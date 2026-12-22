@@ -1,12 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   answerFallback, cancelRun, createConversation, deleteConversation, newClientMsgId, renameConversation, retryMessage,
   sendFeedback, sendMessage, uploadFile, useConversations, useMessages,
 } from "../api/ai";
 import { ApiError } from "../api/client";
+import { isProfileCommand } from "../api/profile";
 import type { Attachment, ChatMessage, FallbackRequest, FeedbackKind } from "../api/types";
 import { Markdown } from "../chat/Markdown";
 import { MemoryCandidatesCard } from "../chat/MemoryCandidates";
@@ -32,7 +33,7 @@ export default function ChatPage() {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 
-  const select = (id: string | null) => setParams(id ? { c: id } : {}, { replace: false });
+  const select = (id: string | null) => setParams(id && current ? { c: id, w: current.id } : {}, { replace: false });
   const startNew = async () => {
     setBusy(true);
     try {
@@ -46,9 +47,14 @@ export default function ChatPage() {
     }
   };
   const items = conversations.data?.items ?? [];
+  // A conversation belongs to one workspace: after a switch the open one closes by itself, so a message is
+  // never sent to a conversation of another workspace («Не найдено», owner's L-2 check). A link without
+  // the workspace opens only a conversation from the current workspace's list.
+  const owner = params.get("w");
+  const open = selected && (owner ? owner === current?.id : conversations.isSuccess && items.some((c) => c.id === selected)) ? selected : null;
 
   return (
-    <div className={`page chat-page${selected ? " chat-page--open" : ""}`}>
+    <div className={`page chat-page${open ? " chat-page--open" : ""}`}>
       <aside className="panel chat-list" aria-label={t("chat.conversations")}>
         <div className="chat-list__head">
           <h1 className="page__title">{t("chat.title")}</h1>
@@ -62,8 +68,8 @@ export default function ChatPage() {
               <li key={c.id}>
                 <button
                   type="button"
-                  className={`chat-list__item${c.id === selected ? " is-active" : ""}`}
-                  aria-current={c.id === selected ? "true" : undefined}
+                  className={`chat-list__item${c.id === open ? " is-active" : ""}`}
+                  aria-current={c.id === open ? "true" : undefined}
                   onClick={() => select(c.id)}
                 >
                   {c.title || t("chat.untitled")}
@@ -73,11 +79,11 @@ export default function ChatPage() {
           </ul>
         )}
       </aside>
-      {selected ? (
+      {open ? (
         <Thread
-          key={`${current?.id}:${selected}`}
-          conversationId={selected}
-          title={items.find((c) => c.id === selected)?.title ?? null}
+          key={`${current?.id}:${open}`}
+          conversationId={open}
+          title={items.find((c) => c.id === open)?.title ?? null}
           onBack={() => select(null)}
           onDeleted={() => select(null)}
         />
@@ -370,6 +376,7 @@ interface ComposerProps { conversationId: string; runningRunId: string | null; o
 function Composer({ conversationId, runningRunId, onSent, onError }: ComposerProps) {
   const { t } = useTranslation();
   const { current } = useWorkspace();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [text, setText] = useState("");
@@ -395,6 +402,12 @@ function Composer({ conversationId, runningRunId, onSent, onError }: ComposerPro
     event?.preventDefault();
     const content = text.trim();
     if (!content || sending || runningRunId) return;
+    // L-2: «заполни профиль» in Personal opens the questionnaire; it is not sent to the model
+    if (current?.kind === "personal" && !current.contains_client_pii && isProfileCommand(content)) {
+      setText("");
+      navigate("/settings/profile/interview");
+      return;
+    }
     setSending(true);
     try {
       const result = await sendMessage(

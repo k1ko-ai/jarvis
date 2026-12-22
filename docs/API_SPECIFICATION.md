@@ -214,6 +214,23 @@ Wake word (`/voice/wakeword/start` · `/stop`) — позже, после Phase 
 
 `GET /audit` для записей `learning.accept|reject|rollback` добавляет `data.title` — название правила из карточки (в самом журнале текста правила нет: он зашифрован в карточке).
 
+### 12a. Профиль (L-2, D-66)
+
+Профили общие, без `X-Workspace-Id`. Какой профиль видит модель, решает пространство запроса: личный — только Personal без данных клиентов, DREAMS — все; поле `university_commissions` (комиссии вузов, коммерческая тайна) — только там же, где личный профиль. Тексты зашифрованы ключом памяти: если память заблокирована, все запросы — `503 memory_locked`.
+
+| Метод | Путь | Что делает |
+|---|---|---|
+| GET | `/profile` | `{owner, dreams: {version, updated_at, fields, limits, total_limit}, timezone, interview}` |
+| PUT | `/profile/{owner\|dreams}` `{fields: {поле: текст}}` | новая версия, если что-то изменилось (`saved`); журнал `profile.updated` |
+| GET | `/profile/{owner\|dreams}/versions` | `{items: [{version, status, source, changed_fields, created_at}]}` |
+| POST | `/profile/{owner\|dreams}/rollback` `{version}` | новая версия с текстом старой; журнал `profile.rolled_back`; уже действующая — `409` |
+| POST | `/profile/interview/start` | анкета: открытый черновик или новый → `{status: asking\|review, step, total, profile, field, value, answers, expires_at}` |
+| POST | `/profile/interview/answer` `{text}` | ответ на текущий вопрос → следующий вопрос |
+| POST | `/profile/interview/{skip\|back\|finish\|edit}` | пропустить, назад, к черновику, «Исправить» (с первого вопроса, ответы сохранены) → как `GET /profile` |
+| POST | `/profile/interview/{confirm\|discard}` | «Подтвердить» (новые версии, журнал `profile.confirmed`) / «Отменить» (`profile.draft_discarded`) |
+
+Отказ фильтра — `422 profile_rejected` `{profile, field, reason: passport|pinfl|card|key|password|token}`, журнал `profile.rejected` (поле и причина, без текста). Больше предела — `422 profile_too_long` `{profile, field|total, limit}`; ничего не обрезается.
+
 ## 13. Автоматизации
 
 | Метод | Путь |

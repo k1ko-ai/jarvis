@@ -49,6 +49,7 @@ from app.llm.types import ChatMessage, ChatRequest, ToolCall, ToolResult, Usage
 from app.memory import commands as memory_commands
 from app.memory import extract as memory_extract
 from app.memory.service import Hit, MemoryService, WriteResult, format_block
+from app.profile import store as profile_store
 from app.services import providers as provider_svc
 from app.services import usage as usage_svc
 from app.services.llm_registry import LLMRegistry
@@ -334,6 +335,7 @@ class ChatRunner:
         if notice is None:
             notice = await self._memory_command(workspace.id, user_message)
         rules, rule_ids = await self._learned_rules(workspace)
+        profile_block = await self._profiles(workspace)
         memory_block = await self._recall(workspace.id, user_message.content, exclude=rule_ids)
         if notice:
             memory_block = "\n".join(part for part in (memory_block, notice) if part)
@@ -351,6 +353,7 @@ class ChatRunner:
             truncated,
             memory_block,
             rules,
+            profile_block,
         )
         tools = tools_for(json.loads(agent.allowed_tools_json), agent.max_level)
         tool_ctx = ToolContext(
@@ -541,6 +544,14 @@ class ChatRunner:
         except Exception as exc:  # a failed read must never block the reply
             log.warning("learned_rules_failed", error_type=type(exc).__name__)
             return None, set()
+
+    async def _profiles(self, workspace: Workspace) -> str | None:
+        """L-2: the confirmed profiles; the owner's own only in Personal (D-66)."""
+        try:
+            return await profile_store.block(self.session, self.memory, workspace)
+        except Exception as exc:  # a failed read must never block the reply
+            log.warning("profile_read_failed", error_type=type(exc).__name__)
+            return None
 
     async def _recall(self, workspace_id: str, query: str, exclude: set[str] | None = None) -> str | None:
         if self.memory is None:
