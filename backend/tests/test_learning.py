@@ -27,6 +27,7 @@ from tests.chat_helpers import (
     send,
     set_role,
     setup_chat,
+    wait_follow_up_done,
     wait_reply,
 )
 from tests.conftest import Device, FakeClock, make_settings, pair_device, ws_headers
@@ -100,7 +101,12 @@ def _signals(
 
 
 def _fast(client: TestClient, me: Device) -> None:
-    """The analysis model; set after the chat so implicit memory extraction does not use the script."""
+    """The analysis model; set after the chat so implicit memory extraction does not use the script.
+
+    The extraction runs after the reply is saved: wait for it, or a late one would use this model
+    (it failed once on a slow CI runner: an extra request in ``test_client_workspaces_never_learn``).
+    """
+    wait_follow_up_done(client)
     add_provider(client, me, "mini")
     set_role(client, me, "fast", provider_id="mini", model="mini-small")
 
