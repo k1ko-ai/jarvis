@@ -52,6 +52,12 @@ def _script(provider_id: str):  # type: ignore[no-untyped-def]
                 "after": "Короткие ответы.", "evidence": ids,
             }
             return FakeTurn(text=json.dumps([rule] if len(ids) >= 2 else [], ensure_ascii=False))
+        if "как меня зовут" in text and "- Name: " in (request.system or ""):
+            # L-2: the owner's profile is in the request: the answer names the owner from it
+            name = (request.system or "").split("- Name: ", 1)[1].split("\n", 1)[0]
+            return FakeTurn(text=f"Вас зовут {name}.")
+        if "как меня зовут" in text:
+            return FakeTurn(text="В профиле этого нет.")
         if request.messages and request.messages[-1].role == "tool":
             return FakeTurn(text="Готово, запись предложена на проверку.")
         if "создай задачу:" in text:  # Phase 3V: the tasks.create tool, asked for by voice or text
@@ -142,7 +148,7 @@ def main() -> None:
     @asynccontextmanager
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(10)]
+            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(11)]
             (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
             yield state
 

@@ -1,4 +1,4 @@
-"""ORM mappings. The schema itself is owned by Alembic migrations (0001–0004, Phases 1–3M)."""
+"""ORM mappings. The schema itself is owned by Alembic migrations (0001–0006)."""
 
 from __future__ import annotations
 
@@ -328,3 +328,23 @@ class LearningRun(Base):
     cost_usd: Mapped[float] = mapped_column(default=0.0)
     status: Mapped[str]  # running | ok | no_signals | daily_cap | limit_reached | no_model | failed
     error_code: Mapped[str | None] = mapped_column(default=None)
+
+
+class ProfileVersion(Base):
+    """L-2: one version of the owner's or the DREAMS profile, or the interview draft (``interview``).
+
+    The field texts are in ``fields_enc`` (memory key, bound to the row id); ``changed_fields`` is names only.
+    """
+
+    __tablename__ = "profile_versions"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    profile: Mapped[str]  # owner | dreams | interview
+    version: Mapped[int]
+    status: Mapped[str]  # active | superseded | draft | confirmed | discarded | expired
+    fields_enc: Mapped[str]
+    source: Mapped[str]  # settings | interview | rollback:<version>
+    changed_fields: Mapped[str] = mapped_column(default="[]")
+    conversation_id: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[str]
+    decided_at: Mapped[str | None] = mapped_column(default=None)
+    expires_at: Mapped[str | None] = mapped_column(default=None)

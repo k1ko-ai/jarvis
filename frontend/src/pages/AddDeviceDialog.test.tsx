@@ -59,6 +59,7 @@ describe("Add device dialog", () => {
     expect(screen.getByText(/Действует ещё 5:00|Действует ещё 4:5\d/)).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     list = [laptop, iphone];
-    await waitFor(() => expect(onClose).toHaveBeenCalled(), { timeout: 4000 });
-  });
+    // the list refreshes every 2 s; on a busy machine that takes longer (flaky in full runs L-2 №9 and №13)
+    await waitFor(() => expect(onClose).toHaveBeenCalled(), { timeout: 10_000 });
+  }, 20_000);
 });

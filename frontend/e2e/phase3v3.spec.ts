@@ -127,5 +127,7 @@ test("off in a client space (CG-1)", async () => {
   await expect(page.getByText("Голос выключен в клиентском пространстве (CG-1)").first()).toBeVisible();
   await expect(page.getByTestId("talk-panel")).toHaveCount(0);
   await switcher().selectOption({ label: "Personal" });
+  // L-2: the client conversation closes on the switch; a Personal conversation has the voice again
+  await page.getByRole("button", { name: "+ Новый чат" }).first().click();
   await expect(talk()).toBeEnabled();
 });

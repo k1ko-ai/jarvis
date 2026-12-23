@@ -109,9 +109,11 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .card__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .count { margin-left: 8px; color: var(--muted); font-weight: 400; font-family: var(--mono); font-size: 13px; }
 .link { color: var(--accent); text-decoration: none; display: inline-flex; align-items: center; min-height: var(--tap); }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 .kv dt { color: var(--muted); }
-.kv dd { margin: 0; text-align: right; }
+.kv dd { margin: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+/* L-2 draft card: long answers read as text, wrapped on the phone */
+.profile-draft dd { text-align: left; white-space: pre-wrap; }
 .mini-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .mini-list li { display: flex; align-items: center; gap: 10px; min-height: var(--tap); border-bottom: 1px solid var(--line); }
 .mini-list li:last-child { border-bottom: 0; }
@@ -386,3 +388,8 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .learning-list { list-style: none; margin: 0; padding: 0; }
 .learning-card h3 { margin: 0; font-size: 16px; }
 .learning-card .mini-list li { flex-wrap: wrap; }
+/* L-2: a version line wraps on a phone, so «Вернуть эту версию» stays on the screen */
+/* a version line: the text takes the whole row, «Вернуть эту версию» goes under it (owner's iPhone check) */
+.profile-history li { flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0; }
+.profile-history .mini-list__title, .profile-history .mini-list__meta { flex: none; width: 100%; }
+.profile-history .mini-list__title, .profile-history .mini-list__meta { white-space: normal; }

@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError
 from app.db.models import Workspace
 from app.learning import rules as learned_rules
+from app.profile import store as profile_store
 from app.runtime import Runtime
 from app.security.deps import Auth, DbDep, RuntimeDep
 from app.services import audit
@@ -127,6 +128,16 @@ async def talk(websocket: WebSocket) -> None:
         rules = ""
         with contextlib.suppress(Exception):  # L-1: a failed read must never stop the conversation
             rules = await learned_rules.block(db, runtime.memory, await db.get(Workspace, workspace_id)) or ""
+        profiles = ""
+        try:  # L-2: the confirmed profiles, the owner's own only in Personal (D-66)
+            profiles = (
+                await profile_store.block(db, runtime.memory, await db.get(Workspace, workspace_id)) or ""
+            )
+        except Exception as exc:  # a failed read must never stop the conversation
+            log.warning("profile_read_failed", error_type=type(exc).__name__)
+            with contextlib.suppress(Exception):
+                await db.rollback()
+        rules = "\n\n".join(part for part in (rules, profiles) if part)
         await audit.append(
             db,
             "talk.start",

@@ -26,5 +26,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    // 5 s per test was too tight on the laptop under load: three different untouched tests timed out
+    // in the full runs of L-2 (№9, №13, №14); the flaky-tests task (F-8, F-45) looks at the causes.
+    testTimeout: 15_000,
   },
 });

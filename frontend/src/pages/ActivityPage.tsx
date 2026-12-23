@@ -49,6 +49,28 @@ export function secretChange(target: string | null | undefined, data: Record<str
   return source ? `${what} · ${i18n.t(`secretLog.source.${source}`, { defaultValue: source })}` : what;
 }
 
+/** A profile change in the Journal (L-2): which profile, version, where, which fields or why refused;
+ *  never the profile's text. */
+export function profileChange(action: string, data: Record<string, unknown>): string {
+  const profile = typeof data.profile === "string" ? i18n.t(`profile.tabs.${data.profile}`) : "";
+  const fieldName = (key: unknown) => (typeof key === "string" ? i18n.t(`profile.fields.${key}.label`, { defaultValue: key }) : "");
+  if (action === "profile.rejected") {
+    return i18n.t("profile.log.rejected", {
+      reason: i18n.t(`profile.reasons.${String(data.reason)}`, { defaultValue: String(data.reason) }),
+      field: fieldName(data.field),
+    });
+  }
+  if (action === "profile.draft_discarded") return i18n.t("profile.log.discarded");
+  const parts = [profile, i18n.t("profile.version", { version: data.version })];
+  if (action === "profile.rolled_back") {
+    return `${profile} · ${i18n.t("profile.log.rolledBack", { to: data.to_version, version: data.version })}`;
+  }
+  parts.push(i18n.t(`profile.log.source.${String(data.source)}`, { defaultValue: String(data.source) }));
+  const fields = Array.isArray(data.fields) ? data.fields.map(fieldName) : [];
+  if (action === "profile.updated" && fields.length) parts.push(i18n.t("profile.log.fields", { fields: fields.join(", ") }));
+  return parts.join(" · ");
+}
+
 function summary(entry: AuditEntry): string {
   const data = entry.data ?? {};
   if (entry.action === "secret.set" || entry.action === "secret.delete") return secretChange(entry.target, data);
@@ -63,6 +85,7 @@ function summary(entry: AuditEntry): string {
     return `${typeof data.title === "string" ? data.title : entry.target ?? ""} · ${i18n.t("learning.fromSignals", { count: signals })}`;
   }
   if (entry.action === "learning.run" && typeof data.status === "string") return learningRun(data);
+  if (entry.action.startsWith("profile.")) return profileChange(entry.action, data);
   if (typeof data.name === "string") return data.name;
   if (typeof data.device_name === "string") return data.device_name;
   if (typeof data.to === "string") return data.to;

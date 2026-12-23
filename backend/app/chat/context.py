@@ -1,4 +1,4 @@
-"""Prompt assembly: system prompt + profile + memory + summary + history window + current turn.
+"""Prompt assembly: system prompt + rules and profiles + memory + summary + history window + current turn.
 
 Long-term memory (Phase 3) arrives as a ``<memory>`` block of the items retrieved for the
 current turn. The history window is limited to 40% of the model's context; when the stored
@@ -78,11 +78,14 @@ def system_prompt(
     truncated: bool,
     memory_block: str | None = None,
     rules_block: str | None = None,
+    profile_block: str | None = None,
 ) -> str:
     now = datetime.now(ZoneInfo(timezone))
     lines = [profile.instructions_md.strip(), ""]
     if rules_block:  # L-1: the owner's accepted rules are instructions, so they sit with the instructions
         lines += [rules_block, ""]
+    if profile_block:  # L-2: the confirmed profiles, next to the rules (D-66 decides which ones)
+        lines += [profile_block, ""]
     lines += [
         "## Current context",
         f"- Local time: {now.isoformat(timespec='minutes')} ({timezone}), {now.strftime('%A')}.",
