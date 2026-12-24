@@ -231,6 +231,35 @@ Wake word (`/voice/wakeword/start` · `/stop`) — позже, после Phase 
 
 Отказ фильтра — `422 profile_rejected` `{profile, field, reason: passport|pinfl|card|key|password|token}`, журнал `profile.rejected` (поле и причина, без текста). Больше предела — `422 profile_too_long` `{profile, field|total, limit}`; ничего не обрезается.
 
+### 12b. CRM (CRM-1, D-74)
+
+Только владелец (сессия с PIN), без `X-Workspace-Id`. Ответы с `Cache-Control: no-store`: телефон их не сохраняет. Имя, телефон, заметки и комментарий закрытия зашифрованы ключом памяти: если память заблокирована, все запросы — `503 memory_locked`. Дубль ищется по HMAC номера телефона (`+998…`), не по открытому тексту.
+
+| Метод | Путь | Что делает |
+|---|---|---|
+| GET | `/crm/meta` | `{managers: [{id, name, active}], today}` (день по часовому поясу владельца) |
+| POST / PATCH | `/crm/managers`, `/crm/managers/{id}` `{name?, active?}` | менеджеры — только список имён, не учётные записи |
+| GET | `/crm/clients?q=&archived=` | клиенты со счётчиком дел; поиск по имени, телефону, стране |
+| GET | `/crm/clients/lookup?phone=` | `{match}` — уже известный клиент с этим номером (в любой записи номера) или `null` |
+| POST / PATCH | `/crm/clients`, `/crm/clients/{id}` `{name, phone, country, language, source, note}` | тот же номер — `409 crm_duplicate_phone {client_id}` |
+| GET | `/crm/clients/{id}` | клиент и `case_items` |
+| POST | `/crm/clients/{id}/archive`, `/restore` | только архив, удаления нет |
+| GET | `/crm/cases?brand=&manager_id=&stage=&closed=&q=` | дела (открытые или закрытые) с итогами оплат |
+| POST | `/crm/cases` `{client_id \| client: {...}, brand, direction, visa_country, visa_type, manager_id, price_minor, price_currency, note}` | новое дело на этапе 1 |
+| GET / PATCH | `/crm/cases/{id}` | дело полностью: клиент, платежи, история |
+| POST | `/crm/cases/{id}/stage` `{stage, outcome?}` | этап 1–9 вперёд и назад; для 8–9 нужен результат `visa\|refusal` (`422 crm_outcome_required`), ниже 8 он сбрасывается |
+| POST | `/crm/cases/{id}/close` `{reason, comment?}` | причина `expensive\|competitor\|embassy_refusal\|changed_mind\|no_answer\|other`; для `other` комментарий обязателен |
+| POST | `/crm/cases/{id}/reopen` | открыть снова |
+| POST | `/crm/cases/{id}/payments` `{kind: service\|consular_fee, label, amount_minor, currency: USD\|UZS, due_date}` | платёж «Ожидается» |
+| PATCH | `/crm/payments/{id}` | только пока не получен (`409 crm_payment_received`); строка истории `payment_updated` (было → стало), журнал `crm.payment.updated` |
+| DELETE | `/crm/payments/{id}` | удалить неполученную оплату, внесённую по ошибке (решение владельца 2026-12-24); строка истории `payment_deleted`, журнал `crm.payment.deleted` (вид, сумма, валюта) |
+| POST | `/crm/payments/{id}/receive` `{received_date, rate?}` | «Получено». UZS: курс ЦБ на дату получения или введённый вручную (`rate_source: manual`, журнал `crm.rate.manual`); курса нет — `409 crm_rate_unavailable {date}`, платёж не меняется; сумма в USD фиксируется один раз |
+| POST | `/crm/payments/{id}/unreceive` | вернуть в «Ожидается» |
+| GET | `/crm/rates/{YYYY-MM-DD}` | курс ЦБ на дату `{date, rate, set_date}`; будущая дата — `422 crm_date_in_future`; не получен — `409 crm_rate_unavailable` |
+| GET | `/crm/debts` | `{today, overdue, upcoming, consular}` — просроченные и ожидаемые платежи за услуги и консульские сборы открытых дел; платежи за услуги дела, оплаченного полностью (остаток 0 или переплата), долгом не считаются; у сбора `days_overdue` |
+
+Отказ фильтра номеров документов — `422 crm_rejected {field, reason: passport|pinfl|card|key|password|token}`, журнал `crm.rejected` (поле и причина, без текста). Журнал CRM — без имён, телефонов и заметок.
+
 ## 13. Автоматизации
 
 | Метод | Путь |

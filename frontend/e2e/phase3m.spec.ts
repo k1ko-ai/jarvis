@@ -242,7 +242,7 @@ test("F-8: the bars stay pinned and keep clear of the iPhone status bar and home
   const [nav] = await edges(page, "nav.sidenav");
   expect(nav.bottom).toBe(height);
   const links = await edges(page, "nav.sidenav .nav-link");
-  expect(links).toHaveLength(7);
+  expect(links).toHaveLength(8); // CRM-1 (D-74): «CRM» after «AI-чат»
   for (const link of links) {
     expect(height - link.bottom, "gap under the bottom bar's links").toBeGreaterThanOrEqual(20);
     expect(height - link.bottom, "gap under the bottom bar's links").toBeLessThanOrEqual(SAFE_BOTTOM);

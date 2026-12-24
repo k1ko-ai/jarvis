@@ -348,3 +348,95 @@ class ProfileVersion(Base):
     created_at: Mapped[str]
     decided_at: Mapped[str | None] = mapped_column(default=None)
     expires_at: Mapped[str | None] = mapped_column(default=None)
+
+
+# --- CRM-1 (D-74): clients, cases, 9 stages, payments, debts -------------------------------------
+# Names, phones, notes and close comments are encrypted with the memory key, bound to the row id.
+# ``phone_hmac`` is an HMAC of the normalised phone (the index key), unique: duplicates are found
+# without storing the phone in the clear.
+
+
+class CrmClient(Base):
+    __tablename__ = "crm_clients"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name_enc: Mapped[str]
+    phone_enc: Mapped[str]
+    phone_hmac: Mapped[str]
+    country: Mapped[str]
+    language: Mapped[str]  # ru | uz | en
+    source: Mapped[str]  # telegram | instagram | facebook | site | referral | call | office | other
+    note_enc: Mapped[str | None] = mapped_column(default=None)
+    archived: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class CrmManager(Base):
+    __tablename__ = "crm_managers"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str]
+    active: Mapped[int] = mapped_column(default=1)
+    user_id: Mapped[int | None] = mapped_column(default=None)  # CRM-3: the manager's own sign-in
+    created_at: Mapped[str]
+
+
+class CrmCase(Base):
+    __tablename__ = "crm_cases"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    client_id: Mapped[str]
+    brand: Mapped[str]  # dreams | goforvisa
+    direction: Mapped[str]  # visa | study | other
+    visa_country: Mapped[str]
+    visa_type: Mapped[str]
+    manager_id: Mapped[str | None] = mapped_column(default=None)
+    stage: Mapped[int] = mapped_column(default=1)  # 1..9
+    outcome: Mapped[str | None] = mapped_column(default=None)  # stage 8: visa | refusal
+    price_minor: Mapped[int | None] = mapped_column(default=None)
+    price_currency: Mapped[str | None] = mapped_column(default=None)
+    note_enc: Mapped[str | None] = mapped_column(default=None)
+    closed_at: Mapped[str | None] = mapped_column(default=None)
+    close_reason: Mapped[str | None] = mapped_column(default=None)
+    close_comment_enc: Mapped[str | None] = mapped_column(default=None)
+    closed_stage: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class CrmCaseEvent(Base):
+    __tablename__ = "crm_case_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[str]
+    ts: Mapped[str]
+    actor: Mapped[str]
+    kind: Mapped[str]  # created | stage | closed | reopened
+    from_stage: Mapped[int | None] = mapped_column(default=None)
+    to_stage: Mapped[int | None] = mapped_column(default=None)
+    data_json: Mapped[str | None] = mapped_column(default=None)
+
+
+class CrmPayment(Base):
+    __tablename__ = "crm_payments"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    case_id: Mapped[str]
+    kind: Mapped[str]  # service | consular_fee
+    label: Mapped[str]
+    amount_minor: Mapped[int]  # USD in cents, UZS in whole sums
+    currency: Mapped[str]  # USD | UZS
+    due_date: Mapped[str]  # YYYY-MM-DD
+    status: Mapped[str] = mapped_column(default="expected")  # expected | received
+    received_date: Mapped[str | None] = mapped_column(default=None)
+    usd_rate: Mapped[str | None] = mapped_column(default=None)  # UZS per 1 USD, decimal text
+    rate_source: Mapped[str | None] = mapped_column(default=None)  # cbu | manual
+    rate_date: Mapped[str | None] = mapped_column(default=None)  # the date the CBU set the rate
+    usd_minor: Mapped[int | None] = mapped_column(default=None)  # fixed on the day it was received
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class CrmFxRate(Base):
+    __tablename__ = "crm_fx_rates"
+    date: Mapped[str] = mapped_column(String, primary_key=True)  # the day asked for
+    currency: Mapped[str] = mapped_column(String, primary_key=True)
+    rate: Mapped[str]  # UZS per 1 unit, decimal text
+    set_date: Mapped[str]  # the date the CBU set it
+    fetched_at: Mapped[str]

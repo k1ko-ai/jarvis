@@ -16,6 +16,7 @@ import sys
 import wave
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from pathlib import Path
 
 import uvicorn
@@ -24,6 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "backend"))
 
 from app.config import Settings  # noqa: E402
+from app.crm.rates import Rate, RateUnavailable  # noqa: E402
 from app.llm.fake import FakeLLMProvider, FakeTurn  # noqa: E402
 from app.llm.types import ChatRequest, ToolCall  # noqa: E402
 from app.main import create_app  # noqa: E402
@@ -120,6 +122,14 @@ def _talk_turns() -> list[list[dict[str, object]]]:
     ]
 
 
+async def fake_cbu(currency: str, day: str) -> Rate:
+    """CRM-1: no cbu.uz in the browser suite. 1 January has no rate (the owner types it); any other day
+    has 12 071,14 set on that day."""
+    if day.endswith("-01-01"):
+        raise RateUnavailable(day)
+    return Rate(Decimal("12071.14"), day)
+
+
 def main() -> None:
     port = int(sys.argv[1])
     data_dir = Path(sys.argv[2]).resolve()
@@ -148,7 +158,8 @@ def main() -> None:
     @asynccontextmanager
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(11)]
+            asgi_app.state.runtime.crm_rate_fetcher = fake_cbu  # CRM-1: no network
+            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(12)]
             (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
             yield state
 

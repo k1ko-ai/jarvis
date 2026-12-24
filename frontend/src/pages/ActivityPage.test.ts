@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import i18n from "../i18n";
-import { learningRun, secretChange } from "./ActivityPage";
+import { auditLabel, crmChange, learningRun, secretChange } from "./ActivityPage";
 
 describe("a learning run in the Journal (D-64)", () => {
   beforeAll(async () => {
@@ -40,5 +40,21 @@ describe("a key change in the Journal (D-65)", () => {
     expect(secretChange("voice.azure.api_key", { device_id: "01DEVICE" })).toBe("ключ Azure Speech · в Настройках");
     expect(secretChange("memory" + ".key", { source: "jarvis" })).toBe("ключ памяти · JARVIS при первом запуске");
     expect(secretChange("some.token", {})).toBe("some.token");
+  });
+});
+
+describe("CRM in the Journal (D-74)", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("ru");
+  });
+
+  it("shows the stage move, the closing reason and the refused field — no name or phone", () => {
+    expect(auditLabel("crm.case.stage")).toBe("CRM: этап дела");
+    expect(crmChange("crm.case.stage", { from: 7, to: 8, outcome: "visa" })).toBe("7 → 8. Решение получено · Виза выдана");
+    expect(crmChange("crm.case.closed", { reason: "expensive", stage: 2 })).toBe("Дорого · закрыто на этапе 2");
+    expect(crmChange("crm.rejected", { field: "note", reason: "passport" })).toBe("Заметка — похоже на номер паспорта");
+    const fixed = { kind: "service", amount_minor: 12000000, currency: "UZS", before: { kind: "service", amount_minor: 1200000000, currency: "USD" } };
+    expect(crmChange("crm.payment.updated", fixed).replace(/\s/g, " ")).toBe("Оплата услуг 12 000 000 USD → 12 000 000 UZS");
+    expect(auditLabel("crm.payment.deleted")).toBe("CRM: оплата удалена");
   });
 });
