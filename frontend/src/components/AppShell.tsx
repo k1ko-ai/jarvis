@@ -11,6 +11,7 @@ import { StatusIndicator } from "./StatusIndicator";
 export const NAV_ITEMS = [
   { to: "/", key: "dashboard", icon: "◧" },
   { to: "/chat", key: "chat", icon: "✦" },
+  { to: "/crm", key: "crm", icon: "◎" },
   { to: "/tasks", key: "tasks", icon: "☑" },
   { to: "/projects", key: "projects", icon: "▤" },
   { to: "/memory", key: "memory", icon: "◈" },

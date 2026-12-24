@@ -23,7 +23,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   transition: background var(--speed), border-color var(--speed);
 }
 .btn:hover:not(:disabled) { border-color: var(--accent-dim); }
-.btn:disabled { opacity: .5; cursor: not-allowed; }
+/* owner 2026-12-24: an inactive button is plainly grey, not a dimmer copy of the active one */
+.btn:disabled, .btn--primary:disabled, .btn--danger:disabled { background: var(--bg-2); border-color: var(--line); color: var(--muted); opacity: .7; cursor: not-allowed; }
 .btn--primary { background: var(--accent-dim); border-color: var(--accent-dim); }
 .btn--primary:hover:not(:disabled) { background: var(--accent); }
 .btn--danger { background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -182,7 +183,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   .btn--stop__label { display: none; }
   .btn--stop { padding: 0 14px; }
   .sidenav {
-    position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; top: auto; display: grid; grid-template-columns: repeat(7, 1fr);
+    position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; top: auto; display: grid; grid-template-columns: repeat(8, 1fr);
     /* F-8: the bar may reach into the home-indicator area by 14 px; the links stay clear of the indicator itself. */
     gap: 0; padding: 4px max(4px, var(--safe-right)) max(6px, calc(var(--safe-bottom) - 14px)) max(4px, var(--safe-left));
     background: var(--bg-1); border-top: 1px solid var(--line);
@@ -393,3 +394,20 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .profile-history li { flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0; }
 .profile-history .mini-list__title, .profile-history .mini-list__meta { flex: none; width: 100%; }
 .profile-history .mini-list__title, .profile-history .mini-list__meta { white-space: normal; }
+
+/* CRM-1 (D-74): filters, the board by stage, case rows and the stage steps; one column on the phone. */
+.crm-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.crm-filters select, .crm-filters input[type="search"] { min-height: var(--tap); flex: 1 1 160px; min-width: 0; }
+.crm-board { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: start; }
+.crm-column { background: var(--bg-1); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-width: 0; }
+.crm-case { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; min-width: 0; }
+.crm-case > * { min-width: 0; overflow-wrap: anywhere; }
+.crm .mini-list li { flex-wrap: wrap; }
+.crm .mini-list__meta { white-space: normal; overflow-wrap: anywhere; }
+.crm-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.crm .kv dd { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .crm-board { grid-template-columns: minmax(0, 1fr); }
+  /* a control scrolled to on a CRM screen stops clear of the pinned top bar and the bottom menu */
+  html:has(.crm) { scroll-padding-top: calc(2 * var(--topbar-h) + var(--safe-top)); scroll-padding-bottom: calc(var(--bottombar-h) + var(--safe-bottom) + 16px); }
+}

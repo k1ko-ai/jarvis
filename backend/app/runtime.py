@@ -13,6 +13,7 @@ from app.chat.attachments import UploadStore
 from app.chat.fallback import FallbackBroker
 from app.config import Settings
 from app.core.runs import RunRegistry
+from app.crm.rates import RateFetcher, fetch_cbu
 from app.llm.factory import build_provider
 from app.memory.service import MemoryService
 from app.platform.secrets import SecretStore
@@ -38,6 +39,7 @@ class Runtime:
     speech_factory: SpeechFactory = build_speech  # Phase 3V: tests pass a fake
     stt_factory: SttFactory = build_stt  # Phase 3V-2: OpenAI and ElevenLabs recognisers
     talk_factory: UpstreamFactory = connect_openai  # Phase 3V-3: OpenAI Realtime; tests pass a fake
+    crm_rate_fetcher: RateFetcher = fetch_cbu  # CRM-1: the CBU rate; tests pass a fake, never the network
     # F-29: conversations paused by leaving the app, by conversation id (memory only, 30 minutes)
     talk_paused: dict[str, Paused] = field(default_factory=dict)
     # F-29 (5th check): conversations still open, and an event set once each has finished (and paused)

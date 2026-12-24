@@ -597,6 +597,46 @@ CREATE TABLE research_claims (
 );
 ```
 
+## 9a. CRM (миграция `0007_crm`, CRM-1, D-74)
+
+Имя, телефон, заметки и комментарий закрытия — `v1:` AES-256-GCM ключом памяти, привязаны к id строки. `phone_hmac` — HMAC-SHA256 индексным ключом памяти от `phone:+998…`: по нему ищется дубль, открытого номера в базе нет.
+
+```sql
+CREATE TABLE crm_managers (id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+  user_id INTEGER, created_at TEXT NOT NULL);                -- user_id пуст до входа менеджеров (CRM-3)
+CREATE TABLE crm_clients (
+  id TEXT PRIMARY KEY, name_enc TEXT NOT NULL, phone_enc TEXT NOT NULL, phone_hmac TEXT NOT NULL,
+  country TEXT NOT NULL, language TEXT NOT NULL, source TEXT NOT NULL, note_enc TEXT,
+  archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX ux_crm_clients_phone ON crm_clients (phone_hmac);
+CREATE TABLE crm_cases (
+  id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES crm_clients(id),
+  brand TEXT NOT NULL, direction TEXT NOT NULL, visa_country TEXT NOT NULL, visa_type TEXT NOT NULL,
+  manager_id TEXT REFERENCES crm_managers(id),
+  stage INTEGER NOT NULL DEFAULT 1 CHECK (stage BETWEEN 1 AND 9), outcome TEXT,      -- visa | refusal (этапы 8–9)
+  price_minor INTEGER, price_currency TEXT, note_enc TEXT,
+  closed_at TEXT, close_reason TEXT, close_comment_enc TEXT, closed_stage INTEGER,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE crm_case_events (                               -- история дела: created, stage, closed, reopened, payment
+  id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT NOT NULL REFERENCES crm_cases(id), ts TEXT NOT NULL,
+  actor TEXT NOT NULL, kind TEXT NOT NULL, from_stage INTEGER, to_stage INTEGER, data_json TEXT
+);
+CREATE TABLE crm_payments (
+  id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES crm_cases(id),
+  kind TEXT NOT NULL,                                        -- service | consular_fee (не доход)
+  label TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+  currency TEXT NOT NULL,                                    -- USD (центы) | UZS (сумы)
+  due_date TEXT NOT NULL, status TEXT NOT NULL,              -- expected | received
+  received_date TEXT, usd_rate TEXT, rate_source TEXT, rate_date TEXT,  -- курс ЦБ или manual, на день получения
+  usd_minor INTEGER,                                         -- сумма в USD, фиксируется один раз
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE crm_fx_rates (date TEXT NOT NULL, currency TEXT NOT NULL, rate TEXT NOT NULL,
+  set_date TEXT NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (date, currency));  -- курсы cbu.uz, без данных клиентов
+```
+
 ## 9. Business
 
 ```sql

@@ -403,3 +403,43 @@ async def test_full_text_only_when_no_embedder(env: Env) -> None:
     hits = await plain.search(env.session, env.a.id, "отчёты Альфа")
     assert len(hits) == 1 and hits[0].similarity is None
     assert plain.status()["embedder"] == "off" and plain.status()["vector_store"] == "numpy-encrypted"
+
+
+async def test_a_profile_without_memory_items_keeps_its_key(env: Env) -> None:
+    """F-50: the key check looks at every encrypted table, not only the memory items.
+
+    A lost key with an encrypted profile (and no memory items) must lock, never create a new key
+    that would leave the profile unreadable; a different key is a mismatch; the right key works.
+    """
+    from app.db.models import ProfileVersion
+
+    store = MemorySecretStore()
+    key = new_master_key()
+    store.set(KEY_SECRET_NAME, key)
+    cipher = MemoryCipher(key)
+    row = ProfileVersion(
+        id=new_id(),
+        profile="owner",
+        version=1,
+        status="active",
+        fields_enc="",
+        source="settings",
+        created_at=now_iso(),
+        decided_at=now_iso(),
+    )
+    row.fields_enc = cipher.encrypt_text('{"name": "Синтетический владелец"}', row.id) or ""
+    env.session.add(row)
+    await env.session.commit()
+    assert await env.session.scalar(select(func.count()).select_from(MemoryItem)) == 0
+
+    lost = MemorySecretStore()
+    locked, reason = await keys.load_cipher(env.session, lost)
+    assert locked is None and reason == "key_missing" and lost.get(KEY_SECRET_NAME) is None
+
+    other = MemorySecretStore()
+    other.set(KEY_SECRET_NAME, new_master_key())
+    locked, reason = await keys.load_cipher(env.session, other)
+    assert locked is None and reason == "key_mismatch"
+
+    ok, reason = await keys.load_cipher(env.session, store)
+    assert ok is not None and reason is None and store.get(KEY_SECRET_NAME) == key

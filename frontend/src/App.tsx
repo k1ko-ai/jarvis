@@ -24,6 +24,9 @@ const MapPage = lazy(() => import("./pages/MapPage"));
 const LearningPage = lazy(() => import("./pages/LearningPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const ProfileInterview = lazy(() => import("./pages/ProfileInterview"));
+const CrmPage = lazy(() => import("./pages/crm/CrmPage"));
+const CrmCasePage = lazy(() => import("./pages/crm/CrmCasePage"));
+const CrmClientPage = lazy(() => import("./pages/crm/CrmPage").then((m) => ({ default: m.CrmClientPage })));
 
 function SignedInApp() {
   useLiveEvents();
@@ -39,6 +42,9 @@ function SignedInApp() {
         <Route element={<AppShell />}>
           <Route index element={<DashboardPage />} />
           <Route path="chat" element={<Suspense fallback={null}><ChatPage /></Suspense>} />
+          <Route path="crm" element={<Suspense fallback={null}><CrmPage /></Suspense>} />
+          <Route path="crm/cases/:id" element={<Suspense fallback={null}><CrmCasePage /></Suspense>} />
+          <Route path="crm/clients/:id" element={<Suspense fallback={null}><CrmClientPage /></Suspense>} />
           <Route path="tasks" element={<TasksPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="memory" element={<Suspense fallback={null}><MemoryPage /></Suspense>} />

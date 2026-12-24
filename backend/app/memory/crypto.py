@@ -117,6 +117,11 @@ class MemoryCipher:
     def _token(self, stem: str) -> str:
         return hmac.new(self._index_key, stem.encode(), hashlib.sha256).hexdigest()[:TOKEN_HEX]
 
+    def lookup_token(self, kind: str, value: str) -> str:
+        """A full-length HMAC of an exact value (CRM-1: the normalised phone) for duplicate lookups.
+        It cannot be turned back into the value without the key."""
+        return hmac.new(self._index_key, f"{kind}:{value}".encode(), hashlib.sha256).hexdigest()
+
     def index_tokens(self, text: str) -> str:
         tokens = {self._token(stem) for word in words(text) for stem in index_stems(word)}
         return " ".join(sorted(tokens))

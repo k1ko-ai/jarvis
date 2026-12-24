@@ -1,3 +1,4 @@
+import { formatMoney } from "../api/crm";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client";
@@ -71,6 +72,26 @@ export function profileChange(action: string, data: Record<string, unknown>): st
   return parts.join(" · ");
 }
 
+/** CRM-1: the stage move, the reason or the refused field — never a name or a phone (the Journal has none). */
+export function crmChange(action: string, data: Record<string, unknown>): string {
+  if (action === "crm.case.stage") {
+    const outcome = typeof data.outcome === "string" ? ` · ${i18n.t(`crm.outcomes.${data.outcome}`)}` : "";
+    return `${String(data.from)} → ${String(data.to)}. ${i18n.t(`crm.stages.${String(data.to)}`)}${outcome}`;
+  }
+  if (action === "crm.case.closed") return `${i18n.t(`crm.reasons.${String(data.reason)}`)} · ${i18n.t("crm.closedAt", { stage: data.stage })}`;
+  if (action === "crm.rejected") {
+    return `${i18n.t(`crm.fields.${String(data.field)}`, { defaultValue: String(data.field) })} — ${i18n.t(`profile.reasons.${String(data.reason)}`, { defaultValue: String(data.reason) })}`;
+  }
+  const money = (d: Record<string, unknown>) =>
+    typeof d.amount_minor === "number" && typeof d.currency === "string" ? ` ${formatMoney(d.amount_minor, d.currency)}` : "";
+  if (typeof data.kind === "string") {
+    const kind = i18n.t(`crm.kinds.${data.kind}`, { defaultValue: data.kind });
+    const before = data.before && typeof data.before === "object" ? (data.before as Record<string, unknown>) : null;
+    return before ? `${kind}${money(before)} →${money(data)}` : `${kind}${money(data)}`;
+  }
+  return "";
+}
+
 function summary(entry: AuditEntry): string {
   const data = entry.data ?? {};
   if (entry.action === "secret.set" || entry.action === "secret.delete") return secretChange(entry.target, data);
@@ -86,6 +107,7 @@ function summary(entry: AuditEntry): string {
   }
   if (entry.action === "learning.run" && typeof data.status === "string") return learningRun(data);
   if (entry.action.startsWith("profile.")) return profileChange(entry.action, data);
+  if (entry.action.startsWith("crm.")) return crmChange(entry.action, data);
   if (typeof data.name === "string") return data.name;
   if (typeof data.device_name === "string") return data.device_name;
   if (typeof data.to === "string") return data.to;

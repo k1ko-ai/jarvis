@@ -13,8 +13,8 @@ const launchOptions = {
 const servers = [
   { name: "desktop", port: 8765, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, launchOptions } },
   { name: "phone", port: 8766, use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, launchOptions } },
-  // Phase 3M: the owner's phone (iPhone 17 Pro Max) in WebKit, the engine of Safari on iOS.
-  { name: "iphone", port: 8767, use: { ...devices["iPhone 17 Pro Max"] }, testMatch: /phase3m\.spec\.ts/ },
+  // Phase 3M: the owner's phone (iPhone 17 Pro Max) in WebKit, the engine of Safari on iOS; CRM-1 there too.
+  { name: "iphone", port: 8767, use: { ...devices["iPhone 17 Pro Max"] }, testMatch: /phase3m\.spec\.ts|phasecrm1\.spec\.ts/ },
 ];
 
 export default defineConfig({

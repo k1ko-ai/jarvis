@@ -1,9 +1,13 @@
 """The memory key: created once, never replaced while encrypted memory exists (D-15).
 
-* No key and no memory items → a new random key is stored in the SecretStore.
-* No key but items exist → memory stays locked (``key_missing``): nothing is read or written,
-  nothing is overwritten. The owner restores the key from an encrypted backup.
-* A key that does not decrypt the existing items (a different key) → locked (``key_mismatch``).
+The same key encrypts the memory items, the L-2 profiles and the CRM client data. "Encrypted data
+exists" means a row in ANY of those tables (F-50: it used to look at the memory items only, so a
+lost key with a profile but no memory items would have been silently replaced).
+
+* No key and no encrypted data → a new random key is stored in the SecretStore.
+* No key but encrypted data exists → memory stays locked (``key_missing``): nothing is read or
+  written, nothing is overwritten. The owner restores the key from an encrypted backup.
+* A key that does not decrypt the existing data (a different key) → locked (``key_mismatch``).
 * A SecretStore that cannot store values (env backend) → locked (``secret_store_read_only``).
 """
 
@@ -13,7 +17,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import MemoryItem
+from app.db.models import CrmClient, MemoryItem, ProfileVersion
 from app.memory.crypto import KEY_SECRET_NAME, DecryptError, MemoryCipher, new_master_key
 from app.platform.secrets import SecretStore
 from app.services import audit
@@ -21,12 +25,27 @@ from app.services import audit
 log = structlog.get_logger("jarvis.memory")
 
 
+async def encrypted_samples(session: AsyncSession) -> list[tuple[str, str]]:
+    """One (ciphertext, row id) per table encrypted with the memory key that has rows."""
+    samples: list[tuple[str, str]] = []
+    item = await session.scalar(select(MemoryItem).limit(1))
+    if item is not None:
+        samples.append((item.content, item.id))
+    profile = await session.scalar(select(ProfileVersion).where(ProfileVersion.fields_enc != "").limit(1))
+    if profile is not None:
+        samples.append((profile.fields_enc, profile.id))
+    client = await session.scalar(select(CrmClient).limit(1))
+    if client is not None:
+        samples.append((client.name_enc, client.id))
+    return samples
+
+
 async def load_cipher(session: AsyncSession, secrets: SecretStore) -> tuple[MemoryCipher | None, str | None]:
     """(cipher, None) when memory is usable, else (None, reason)."""
-    sample = await session.scalar(select(MemoryItem).limit(1))
+    samples = await encrypted_samples(session)
     key = secrets.get(KEY_SECRET_NAME)
     if not key:
-        if sample is not None:
+        if samples:
             log.error("memory_key_missing")
             return None, "key_missing"
         if not getattr(secrets, "writable", True):
@@ -44,9 +63,9 @@ async def load_cipher(session: AsyncSession, secrets: SecretStore) -> tuple[Memo
         cipher = MemoryCipher(key)
     except ValueError:
         return None, "key_invalid"
-    if sample is not None:
+    for value, row_id in samples:
         try:
-            cipher.decrypt_text(sample.content, sample.id)
+            cipher.decrypt_text(value, row_id)
         except DecryptError:
             log.error("memory_key_mismatch")
             return None, "key_mismatch"
