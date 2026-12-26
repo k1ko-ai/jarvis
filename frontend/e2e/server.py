@@ -124,10 +124,10 @@ def _talk_turns() -> list[list[dict[str, object]]]:
 
 async def fake_cbu(currency: str, day: str) -> Rate:
     """CRM-1: no cbu.uz in the browser suite. 1 January has no rate (the owner types it); any other day
-    has 12 071,14 set on that day."""
+    has 12 071,14 UZS per USD set on that day. CRM-2: 1 EUR is 1,1 USD (13 278,254 UZS)."""
     if day.endswith("-01-01"):
         raise RateUnavailable(day)
-    return Rate(Decimal("12071.14"), day)
+    return Rate(Decimal("13278.254") if currency == "EUR" else Decimal("12071.14"), day)
 
 
 def main() -> None:
@@ -159,7 +159,7 @@ def main() -> None:
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
             asgi_app.state.runtime.crm_rate_fetcher = fake_cbu  # CRM-1: no network
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(12)]
+            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(13)]
             (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
             yield state
 

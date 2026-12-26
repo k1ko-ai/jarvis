@@ -637,6 +637,41 @@ CREATE TABLE crm_fx_rates (date TEXT NOT NULL, currency TEXT NOT NULL, rate TEXT
   set_date TEXT NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (date, currency));  -- курсы cbu.uz, без данных клиентов
 ```
 
+## 9b. CRM-2 (миграция `0008_crm2`, D-75)
+
+Заметки к документам, вузам и комиссиям — `v1:` AES-256-GCM ключом памяти. Названия шаблонов, документов, вузов и статусов — открытым текстом (не данные клиентов). Сканов и фото документов нет.
+
+```sql
+ALTER TABLE crm_cases ADD COLUMN lead_status_id INTEGER;     -- статус лида (номер, имя можно переименовать)
+ALTER TABLE crm_cases ADD COLUMN call_date TEXT;             -- «Gaplashilgan sana», последний разговор
+ALTER TABLE crm_cases ADD COLUMN doc_template_id TEXT;       -- из какого шаблона чек-лист
+CREATE TABLE crm_doc_templates (id TEXT PRIMARY KEY, country TEXT NOT NULL, direction TEXT NOT NULL,
+  visa_type TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE crm_doc_template_items (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES crm_doc_templates(id),
+  position INTEGER NOT NULL, title TEXT NOT NULL, required INTEGER NOT NULL DEFAULT 1, has_expiry INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE crm_case_docs (                                 -- копия пунктов в деле: шаблон потом меняется, дело — нет
+  id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES crm_cases(id), template_item_id TEXT,  -- NULL: свой пункт
+  position INTEGER NOT NULL, title TEXT NOT NULL, required INTEGER NOT NULL, has_expiry INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'missing',                    -- missing | present | not_needed
+  valid_until TEXT, note_enc TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE crm_universities (id TEXT PRIMARY KEY, name TEXT NOT NULL, country TEXT NOT NULL,
+  kind TEXT NOT NULL, percent_bp INTEGER, fixed_minor INTEGER, currency TEXT,   -- percent (базисные пункты) | fixed
+  note_enc TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE crm_commissions (                               -- комиссия вуза по делу «Учёба», только Personal
+  id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES crm_cases(id), university_id TEXT NOT NULL REFERENCES crm_universities(id),
+  kind TEXT NOT NULL, percent_bp INTEGER, tuition_minor INTEGER, amount_minor INTEGER NOT NULL,
+  currency TEXT NOT NULL,                                    -- USD | UZS | EUR | CAD | GBP
+  due_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'expected',
+  received_date TEXT, received_minor INTEGER, currency_rate TEXT, usd_rate TEXT, rate_source TEXT, rate_date TEXT,
+  usd_minor INTEGER,                                         -- в USD, фиксируется при получении
+  partner_name TEXT, partner_kind TEXT, partner_value INTEGER,  -- доля партнёрской платформы
+  note_enc TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE crm_lead_statuses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, hint TEXT NOT NULL,
+  color TEXT NOT NULL, group_code TEXT NOT NULL, position INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL);                                 -- 10 начальных статусов владельца, удаления нет
+CREATE TABLE crm_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);   -- goal_minor, goal_start
+```
+
 ## 9. Business
 
 ```sql

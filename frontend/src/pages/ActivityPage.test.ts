@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import i18n from "../i18n";
-import { auditLabel, crmChange, learningRun, secretChange } from "./ActivityPage";
+import { auditLabel, crmChange, deviceLine, learningRun, secretChange } from "./ActivityPage";
 
 describe("a learning run in the Journal (D-64)", () => {
   beforeAll(async () => {
@@ -56,5 +56,37 @@ describe("CRM in the Journal (D-74)", () => {
     const fixed = { kind: "service", amount_minor: 12000000, currency: "UZS", before: { kind: "service", amount_minor: 1200000000, currency: "USD" } };
     expect(crmChange("crm.payment.updated", fixed).replace(/\s/g, " ")).toBe("Оплата услуг 12 000 000 USD → 12 000 000 UZS");
     expect(auditLabel("crm.payment.deleted")).toBe("CRM: оплата удалена");
+  });
+
+  it("CRM-2: counts, dates and statuses only", () => {
+    expect(auditLabel("crm.export")).toBe("CRM: выгрузка в Excel");
+    expect(auditLabel("crm.commission.received")).toBe("CRM: комиссия вуза получена");
+    expect(crmChange("crm.export", { rows: 3, start: "2026-11", end: "2026-12", filters: {} })).toBe("строк: 3 · 2026-11 — 2026-12");
+    expect(crmChange("crm.case.lead_status", { from: null, to: 2, call_date: "2026-12-23" })).toBe("разговор 23.12.2026");
+    expect(crmChange("crm.case.doc", { doc: "x", status: "present" })).toBe("есть");
+    expect(crmChange("crm.commission.created", { commission: "x", status: "expected" })).toBe("");
+  });
+});
+
+describe("devices in the Journal (F-52)", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("ru");
+  });
+
+  const entry = (action: string, target: string | null, data: Record<string, unknown> | null = null) =>
+    ({ id: 1, ts: "2026-12-26T16:00:00Z", actor: "user", action, target, decision: null, data });
+  const names = new Map([["device-iphone", "iPhone"]]);
+
+  it("names the device of a sign-in and never shows its code", () => {
+    expect(deviceLine(entry("auth.session", "device-iphone"), names)).toBe("iPhone");
+    expect(deviceLine(entry("auth.session", "device-iphone", { reason: "wrong_pin" }), names)).toBe("iPhone · неверный PIN");
+    expect(deviceLine(entry("crm.export", null, { device_id: "device-iphone" }), names)).toBe("iPhone");
+    const gone = deviceLine(entry("auth.unlock", "01MAAAAAAAAAAAAAAAAAAAAAAA"), names);
+    expect(gone).toBe("устройство (удалено)");
+    expect(deviceLine(entry("crm.case.created", "01MAAAAAAAAAAAAAAAAAAAAAAA"), names)).toBeNull();
+  });
+
+  it("names a template in the Journal (CRM-2 remark 3)", () => {
+    expect(crmChange("crm.template.archived", { template: "Германия · visa · туристическая" })).toBe("Германия · Виза · туристическая");
   });
 });

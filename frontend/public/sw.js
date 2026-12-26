@@ -2,7 +2,7 @@
 // without the laptop. It never stores API responses, WebSocket traffic or anything with
 // owner data: the offline copy of chats and tasks is encrypted with the PIN and kept in
 // IndexedDB by the app itself (src/offline), never here.
-const SHELL = "jarvis-shell-v1";
+const SHELL = "jarvis-shell-v2";
 const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatMoney, inPriceCurrency, sumText, toMinor } from "./crm";
+import { formatDate, formatMoney, formatPercent, inPriceCurrency, sumText, toBasisPoints, toMinor } from "./crm";
 
 describe("CRM amounts", () => {
   it("reads the owner's typed amount in minor units", () => {
@@ -34,5 +34,22 @@ describe("CRM amounts", () => {
     expect(inPriceCurrency(12000000, "UZS", "USD", "")).toBeNull();
     expect(inPriceCurrency(100, "USD", "UZS", "12000")).toBeNull();
     expect(inPriceCurrency(100, "USD", null)).toBe(100);
+  });
+});
+
+describe("CRM-2 percents", () => {
+  it("reads a typed percent in basis points", () => {
+    expect(toBasisPoints("10")).toBe(1000);
+    expect(toBasisPoints("12,5")).toBe(1250);
+    expect(toBasisPoints("12.5 %")).toBe(1250);
+    for (const bad of ["", "0", "100,01", "abc", "1,234", "-5"]) expect(toBasisPoints(bad)).toBeNull();
+  });
+
+  it("formats basis points and other currencies", () => {
+    expect(formatPercent(1250).replace(/\s/g, " ")).toBe("12,5 %");
+    expect(formatPercent(null)).toBe("—");
+    expect(formatMoney(150000, "EUR").replace(/\s/g, " ")).toBe("1 500 EUR");
+    expect(toMinor("1 500", "CAD")).toBe(150000);
+    expect(sumText({ USD: 100, EUR: 250 }).replace(/\s/g, " ")).toBe("1 USD + 2,5 EUR");
   });
 });

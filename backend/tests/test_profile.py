@@ -220,7 +220,7 @@ PASSES = [
     "пинать задачи не надо, пинг раз в день",
     "оплата картой",
     "помогаем собрать документы: паспорт, справка; оплата картой",
-    "телефон +998 71 200 00 00",
+    "телефон +998 00 200 00 00",
     "4111 1111 1111 1112",  # 16 digits with a wrong check digit
 ]
 
@@ -271,7 +271,7 @@ def test_words_alone_are_saved(app_client: TestClient, me: Device) -> None:
         "dreams",
         {
             "services": "помогаем собрать документы: паспорт, справка; оплата картой",
-            "phone": "+998 71 200 00 00",
+            "phone": "+998 00 200 00 00",
         },
     )
     assert response.status_code == 200, response.text
@@ -445,7 +445,7 @@ def test_the_draft_never_takes_an_answer_over_the_limits_and_confirm_names_the_s
         "limit": 200,
         "used": 201,
     }
-    phones = "+998 71 000-00-01, +998 71 000-00-02, +998 90 000-00-03, +998 93 000-00-04"  # four numbers fit
+    phones = "+998 00 000-00-01, +998 00 000-00-02, +998 00 000-00-03, +998 00 000-00-04"  # four numbers fit
     assert _step(app_client, me, "answer", text=phones).json()["field"] == "goals_2027"
 
     # meanwhile the form fills DREAMS almost to the limit
@@ -506,7 +506,7 @@ def test_the_draft_never_takes_an_answer_over_the_limits_and_confirm_names_the_s
     _step(app_client, me, "edit")
     while app_client.get(API, headers=me.headers).json()["interview"]["field"] != "phone":
         _step(app_client, me, "skip")
-    _step(app_client, me, "answer", text="+998 71 000-00-01")  # now it fits
+    _step(app_client, me, "answer", text="+998 00 000-00-01")  # now it fits
     _step(app_client, me, "finish")
     confirmed = _step(app_client, me, "confirm").json()
     assert confirmed["dreams"]["version"] == 2 and confirmed["owner"]["version"] == 1

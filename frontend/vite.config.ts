@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import type { Plugin } from "vite";
 
 // The dev server proxies the API and WebSocket so the UI and API share one origin,
 // exactly like production where FastAPI serves frontend/dist.
@@ -10,10 +11,20 @@ const backend = env.JARVIS_BACKEND_URL ?? "http://127.0.0.1:8000";
 const now = new Date();
 const two = (n: number) => String(n).padStart(2, "0");
 const build = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
+// F-49: a unique id per build; open pages compare it with dist/version.json and offer «Обновить»
+const buildId = `${build} ${now.getTime().toString(36)}`;
+
+const versionFile: Plugin = {
+  name: "jarvis-version",
+  apply: "build",
+  generateBundle() {
+    this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ build: buildId }) });
+  },
+};
 
 export default defineConfig({
-  plugins: [react()],
-  define: { __BUILD__: JSON.stringify(build) },
+  plugins: [react(), versionFile],
+  define: { __BUILD__: JSON.stringify(build), __BUILD_ID__: JSON.stringify(buildId) },
   server: {
     port: 1420,
     strictPort: true,

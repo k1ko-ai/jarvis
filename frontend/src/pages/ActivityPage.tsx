@@ -1,7 +1,8 @@
-import { formatMoney } from "../api/crm";
+import { formatDate as crmDate, formatMoney } from "../api/crm";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client";
+import { useDevices } from "../api/hooks";
 import type { AuditEntry, Page } from "../api/types";
 import i18n from "../i18n";
 import { useFormatDate, usd } from "../lib/format";
@@ -82,6 +83,17 @@ export function crmChange(action: string, data: Record<string, unknown>): string
   if (action === "crm.rejected") {
     return `${i18n.t(`crm.fields.${String(data.field)}`, { defaultValue: String(data.field) })} — ${i18n.t(`profile.reasons.${String(data.reason)}`, { defaultValue: String(data.reason) })}`;
   }
+  // CRM-2: counts, dates and statuses only (the Journal has no names, phones, universities or sums)
+  if (action === "crm.case.lead_status" && typeof data.call_date === "string") return i18n.t("crm2.calledOn", { date: crmDate(data.call_date) });
+  if (action.startsWith("crm.template.") && typeof data.template === "string") {
+    const [country, direction, visa] = data.template.split(" · ");
+    return [country, i18n.t(`crm.directions.${direction}`, { defaultValue: direction }), visa].filter(Boolean).join(" · ");
+  }
+  if (action === "crm.case.docs" && typeof data.added === "number") return i18n.t("crm2.added", { count: data.added });
+  if (action === "crm.case.doc" && typeof data.status === "string") return i18n.t(`crm2.docStatuses.${data.status}`);
+  if (action === "crm.export" && typeof data.rows === "number") {
+    return `${i18n.t("crm2.rows", { count: data.rows })} · ${String(data.start)}${data.end !== data.start ? ` — ${String(data.end)}` : ""}`;
+  }
   const money = (d: Record<string, unknown>) =>
     typeof d.amount_minor === "number" && typeof d.currency === "string" ? ` ${formatMoney(d.amount_minor, d.currency)}` : "";
   if (typeof data.kind === "string") {
@@ -92,8 +104,23 @@ export function crmChange(action: string, data: Record<string, unknown>): string
   return "";
 }
 
-function summary(entry: AuditEntry): string {
+/** F-52: sign-ins and device lines show the device's name («iPhone»), never its internal id. */
+export function deviceLine(entry: AuditEntry, names: ReadonlyMap<string, string>): string | null {
   const data = entry.data ?? {};
+  const isDevice = entry.action.startsWith("auth.") || entry.action.startsWith("device.");
+  const id =
+    typeof data.device_id === "string" ? data.device_id
+    : typeof data.by_device === "string" ? data.by_device
+    : isDevice ? entry.target : null;
+  if (!id) return null;
+  const name = names.get(id) ?? i18n.t("activity.otherDevice");
+  const reason = data.reason === "wrong_pin" ? ` · ${i18n.t("activity.wrongPin")}` : "";
+  return `${name}${reason}`;
+}
+
+function summary(entry: AuditEntry, names: ReadonlyMap<string, string>): string {
+  const data = entry.data ?? {};
+  if (entry.action === "device.rename" && typeof data.to === "string") return data.to;
   if (entry.action === "secret.set" || entry.action === "secret.delete") return secretChange(entry.target, data);
   if (entry.action === "backup.restore" && data.memory_key === "restored") {
     return `${entry.target ?? ""} · ${i18n.t("secretLog.memoryRestored")}`;
@@ -107,9 +134,11 @@ function summary(entry: AuditEntry): string {
   }
   if (entry.action === "learning.run" && typeof data.status === "string") return learningRun(data);
   if (entry.action.startsWith("profile.")) return profileChange(entry.action, data);
-  if (entry.action.startsWith("crm.")) return crmChange(entry.action, data);
+  if (entry.action.startsWith("crm.")) return crmChange(entry.action, data) || (deviceLine(entry, names) ?? "");
   if (typeof data.name === "string") return data.name;
   if (typeof data.device_name === "string") return data.device_name;
+  const device = deviceLine(entry, names);
+  if (device) return device;
   if (typeof data.to === "string") return data.to;
   return entry.target ?? "";
 }
@@ -124,6 +153,8 @@ export default function ActivityPage() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const entries = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const devices = useDevices();
+  const names = new Map((devices.data?.items ?? []).map((d) => [d.id, d.name] as const));
 
   return (
     <div className="page">
@@ -142,7 +173,7 @@ export default function ActivityPage() {
                 {auditLabel(entry.action)}
                 {entry.decision === "deny" && <span className="tag tag--danger">{t("audit.denied")}</span>}
               </span>
-              <span className="feed__detail">{summary(entry)}</span>
+              <span className="feed__detail">{summary(entry, names)}</span>
             </li>
           ))}
         </ol>
