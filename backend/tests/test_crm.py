@@ -35,7 +35,7 @@ from tests.conftest import TEST_PIN, Device, FakeClock, make_settings, pair_devi
 
 API = "/api/v1/crm"
 NAME = "Тест Клиент Синтетический"
-PHONE = "+998 90 000-00-01"
+PHONE = "+998 00 123-45-01"
 NOTE = "МЕТКА-ЗАМЕТКИ-CRM любит звонки после обеда"
 BACKUP_PASSWORD = "synthetic-backup-pass-42"
 
@@ -140,19 +140,19 @@ def _journal(client: TestClient, me: Device) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------- phone and duplicates
 
 
-@pytest.mark.parametrize("raw", ["+998 90 000-00-01", "998900000001", "90 000 00 01", "+998(90)000 00 01"])
+@pytest.mark.parametrize("raw", ["+998 00 123-45-01", "998001234501", "00 123 45 01", "+998(00)123 45 01"])
 def test_one_phone_in_every_form(raw: str) -> None:
-    assert cf.normalize_phone(raw) == "+998900000001"
+    assert cf.normalize_phone(raw) == "+998001234501"
 
 
 def test_duplicates_are_found_in_any_form_and_never_written(app_client: TestClient, me: Device) -> None:
     case = _case(app_client, me)
     found = app_client.get(
-        f"{API}/clients/lookup", params={"phone": "998900000001"}, headers=me.headers
+        f"{API}/clients/lookup", params={"phone": "998001234501"}, headers=me.headers
     ).json()
     assert found["match"]["id"] == case["client_id"] and found["match"]["name"] == NAME
     assert found["match"]["cases"] == 1
-    again = app_client.post(f"{API}/clients", json=_client(phone="90 000 00 01"), headers=me.headers)
+    again = app_client.post(f"{API}/clients", json=_client(phone="00 123 45 01"), headers=me.headers)
     assert again.status_code == 409 and again.json()["error"]["details"]["client_id"] == case["client_id"]
     # a second case for the same client is fine
     second = app_client.post(
@@ -238,7 +238,7 @@ def test_filters_by_brand_manager_stage_and_search(app_client: TestClient, me: D
     jokh = app_client.post(f"{API}/managers", json={"name": "Жохонгир"}, headers=me.headers).json()
     a = _case(app_client, me, manager_id=jokh["id"])
     b = _case(
-        app_client, me, client=_client(name="Другой Клиент", phone="+998 90 000-00-02"), brand="goforvisa"
+        app_client, me, client=_client(name="Другой Клиент", phone="+998 00 123-45-02"), brand="goforvisa"
     )
     app_client.post(f"{API}/cases/{b['id']}/stage", json={"stage": 4}, headers=me.headers)
 
@@ -249,7 +249,7 @@ def test_filters_by_brand_manager_stage_and_search(app_client: TestClient, me: D
 
     assert ids(brand="dreams") == [a["id"]] and ids(brand="goforvisa") == [b["id"]]
     assert ids(manager_id=jokh["id"]) == [a["id"]] and ids(stage=4) == [b["id"]]
-    assert ids(q="другой") == [b["id"]] and ids(q="0000002") == [b["id"]]
+    assert ids(q="другой") == [b["id"]] and ids(q="1234502") == [b["id"]]
     assert a["manager_name"] == "Жохонгир"
 
 
@@ -546,7 +546,7 @@ def test_names_phones_and_notes_are_encrypted_on_disk(
     raw = db.read_bytes() + (
         db.with_name("jarvis.db-wal").read_bytes() if db.with_name("jarvis.db-wal").exists() else b""
     )
-    for value in (NAME, "900000001", "000-00-01", "МЕТКА-ЗАМЕТКИ", "МЕТКА-КОММЕНТАРИЯ"):
+    for value in (NAME, "001234501", "123-45-01", "МЕТКА-ЗАМЕТКИ", "МЕТКА-КОММЕНТАРИЯ"):
         assert value.encode() not in raw
     with sqlite3.connect(db) as connection:
         row = connection.execute("SELECT name_enc, phone_enc, note_enc FROM crm_clients").fetchone()
@@ -573,7 +573,7 @@ def test_the_journal_has_no_names_or_phones(app_client: TestClient, me: Device) 
         "crm.client.updated",
     } <= actions
     text = str(entries)
-    for value in (NAME, "Новое Имя", "900000001", "000-00-01", "МЕТКА-ЗАМЕТКИ"):
+    for value in (NAME, "Новое Имя", "001234501", "123-45-01", "МЕТКА-ЗАМЕТКИ"):
         assert value not in text
     stage = next(e for e in entries if e["action"] == "crm.case.stage")
     assert stage["data"] == {"from": 1, "to": 2}
@@ -602,7 +602,7 @@ def test_crm_never_reaches_the_model_memory_or_offline_cache(
     wait_reply(app_client, me, personal, conversation, posted.json()["assistant_message_id"])
     wait_follow_up_done(app_client)
     sent = " ".join(str(r) for r in factory.requests("primary"))
-    for value in (NAME, "900000001", "МЕТКА-ЗАМЕТКИ"):
+    for value in (NAME, "001234501", "МЕТКА-ЗАМЕТКИ"):
         assert value not in sent
     snapshot = app_client.get("/api/v1/offline/snapshot", headers=me.headers)
     assert NAME not in snapshot.text and "crm" not in snapshot.text.lower()
@@ -659,5 +659,5 @@ def test_restore_on_a_new_computer_brings_the_crm_and_its_key(
         headers = {"Authorization": f"Bearer {session['session_token']}"}
         shown = client.get(f"{API}/clients/{case['client_id']}", headers=headers).json()
         assert shown["name"] == NAME and shown["phone"] == PHONE and shown["note"] == NOTE
-        found = client.get(f"{API}/clients/lookup", params={"phone": "90 000 00 01"}, headers=headers).json()
+        found = client.get(f"{API}/clients/lookup", params={"phone": "00 123 45 01"}, headers=headers).json()
         assert found["match"]["id"] == case["client_id"]

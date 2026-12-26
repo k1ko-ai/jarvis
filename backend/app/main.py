@@ -161,6 +161,8 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
                 return FileResponse(
                     candidate, media_type="text/javascript", headers={"Cache-Control": "no-cache"}
                 )
+            if path == "version.json":  # F-49: open pages compare it with their own build
+                return FileResponse(candidate, headers={"Cache-Control": "no-store"})
             return FileResponse(candidate)
         return FileResponse(index, headers={"Cache-Control": "no-store"})
 

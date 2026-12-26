@@ -6,6 +6,7 @@ import { WorkspaceSwitcher } from "../workspace/WorkspaceSwitcher";
 import { EmergencyStopButton, KillSwitchBanner } from "./EmergencyStop";
 import ErrorBoundary from "./ErrorBoundary";
 import { StatusIndicator } from "./StatusIndicator";
+import { UpdateBanner } from "./UpdateBanner";
 
 /** Phase 1–2 sections; the rest of the Blueprint navigation arrives with its phase. */
 export const NAV_ITEMS = [
@@ -47,6 +48,7 @@ export function AppShell() {
       </nav>
       <main className="content">
         {connection === "offline" && <OfflineBanner working={false} />}
+        <UpdateBanner />
         <KillSwitchBanner />
         <ErrorBoundary resetKey={location.pathname}>
           <Outlet />

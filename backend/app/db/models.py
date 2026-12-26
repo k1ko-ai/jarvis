@@ -398,6 +398,9 @@ class CrmCase(Base):
     close_reason: Mapped[str | None] = mapped_column(default=None)
     close_comment_enc: Mapped[str | None] = mapped_column(default=None)
     closed_stage: Mapped[int | None] = mapped_column(default=None)
+    lead_status_id: Mapped[int | None] = mapped_column(default=None)  # CRM-2: outcome of the last call
+    call_date: Mapped[str | None] = mapped_column(default=None)  # CRM-2: «Gaplashilgan sana», YYYY-MM-DD
+    doc_template_id: Mapped[str | None] = mapped_column(default=None)  # CRM-2: the checklist's template
     created_at: Mapped[str]
     updated_at: Mapped[str]
 
@@ -440,3 +443,104 @@ class CrmFxRate(Base):
     rate: Mapped[str]  # UZS per 1 unit, decimal text
     set_date: Mapped[str]  # the date the CBU set it
     fetched_at: Mapped[str]
+
+
+# CRM-2 (phase-plans/phase-crm2.md): document checklists, study abroad (university commissions,
+# owner only, Personal only), money settings and lead statuses.
+
+
+class CrmDocTemplate(Base):
+    __tablename__ = "crm_doc_templates"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    country: Mapped[str]
+    direction: Mapped[str]  # visa | study | other
+    visa_type: Mapped[str]
+    archived: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class CrmDocTemplateItem(Base):
+    __tablename__ = "crm_doc_template_items"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    template_id: Mapped[str]
+    position: Mapped[int]
+    title: Mapped[str]
+    required: Mapped[int] = mapped_column(default=1)
+    has_expiry: Mapped[int] = mapped_column(default=0)
+
+
+class CrmCaseDoc(Base):
+    __tablename__ = "crm_case_docs"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    case_id: Mapped[str]
+    template_item_id: Mapped[str | None] = mapped_column(default=None)  # None: the owner's own item
+    position: Mapped[int]
+    title: Mapped[str]
+    required: Mapped[int] = mapped_column(default=1)
+    has_expiry: Mapped[int] = mapped_column(default=0)
+    status: Mapped[str] = mapped_column(default="missing")  # missing | present | not_needed
+    valid_until: Mapped[str | None] = mapped_column(default=None)
+    note_enc: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class CrmUniversity(Base):
+    __tablename__ = "crm_universities"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str]
+    country: Mapped[str]
+    kind: Mapped[str]  # percent | fixed
+    percent_bp: Mapped[int | None] = mapped_column(default=None)  # 10 % = 1000
+    fixed_minor: Mapped[int | None] = mapped_column(default=None)
+    currency: Mapped[str | None] = mapped_column(default=None)
+    note_enc: Mapped[str | None] = mapped_column(default=None)
+    archived: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class CrmCommission(Base):
+    __tablename__ = "crm_commissions"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    case_id: Mapped[str]
+    university_id: Mapped[str]
+    kind: Mapped[str]  # percent | fixed
+    percent_bp: Mapped[int | None] = mapped_column(default=None)
+    tuition_minor: Mapped[int | None] = mapped_column(default=None)  # in ``currency``
+    amount_minor: Mapped[int]  # expected, in ``currency``
+    currency: Mapped[str]  # USD | UZS | EUR | CAD | GBP
+    due_date: Mapped[str]
+    status: Mapped[str] = mapped_column(default="expected")  # expected | received
+    received_date: Mapped[str | None] = mapped_column(default=None)
+    received_minor: Mapped[int | None] = mapped_column(default=None)
+    currency_rate: Mapped[str | None] = mapped_column(default=None)  # UZS per 1 unit of ``currency``
+    usd_rate: Mapped[str | None] = mapped_column(default=None)  # UZS per 1 USD
+    rate_source: Mapped[str | None] = mapped_column(default=None)  # cbu | manual
+    rate_date: Mapped[str | None] = mapped_column(default=None)
+    usd_minor: Mapped[int | None] = mapped_column(default=None)  # fixed on the day it was received
+    partner_name: Mapped[str | None] = mapped_column(default=None)
+    partner_kind: Mapped[str | None] = mapped_column(default=None)  # percent | fixed
+    partner_value: Mapped[int | None] = mapped_column(default=None)  # basis points or minor units
+    note_enc: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[str]
+    updated_at: Mapped[str]
+
+
+class CrmLeadStatus(Base):
+    __tablename__ = "crm_lead_statuses"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str]
+    hint: Mapped[str]
+    color: Mapped[str]
+    group_code: Mapped[str]
+    position: Mapped[int]
+    archived: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[str]
+
+
+class CrmSetting(Base):
+    __tablename__ = "crm_settings"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[str]

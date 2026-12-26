@@ -260,6 +260,39 @@ Wake word (`/voice/wakeword/start` · `/stop`) — позже, после Phase 
 
 Отказ фильтра номеров документов — `422 crm_rejected {field, reason: passport|pinfl|card|key|password|token}`, журнал `crm.rejected` (поле и причина, без текста). Журнал CRM — без имён, телефонов и заметок.
 
+### 12c. CRM-2 (D-75): документы, статусы лидов, комиссии вузов, «Деньги», Excel
+
+Все запросы CRM несут `X-Workspace-Id` текущего пространства. Комиссии вузов, «Деньги» и выгрузка — **только в Personal без данных клиентов** (как профиль владельца, D-66): в другом пространстве или без заголовка — `403 crm_personal_only`, а дело приходит без `commissions`, `student_total` и без строк истории `commission_*` (`secret: false`). Остальное CRM-2 (шаблоны, чек-листы, статусы лидов, отчёт) — во всех пространствах.
+
+| Метод | Путь | Что делает |
+|---|---|---|
+| GET | `/crm/meta` | добавлены `lead_statuses`, `lead_groups`, `lead_colors {код: {fill, text}}`, `commission_currencies`, `personal` |
+| GET | `/crm/cases?…&lead_status_id=` | фильтр по статусу лида; в каждом деле `lead_status_id`, `call_date`, `docs_summary {done, required, expired, total} \| null` |
+| GET | `/crm/cases/{id}` | ещё `docs`, `doc_template_id`, `doc_suggestion` (шаблон по стране + направлению + типу визы, иначе единственный для страны и направления; `null`, если чек-лист уже есть); в Personal — `commissions`, `student_total` |
+| GET | `/crm/doc-templates?archived=` | шаблоны `{id, country, direction, visa_type, archived, items: [{id, title, required, has_expiry}]}` |
+| POST / PATCH | `/crm/doc-templates`, `/crm/doc-templates/{id}` `{country, direction, visa_type, items, archived?}` | один шаблон на страну + направление + тип визы (без учёта регистра) — иначе `409 crm_template_exists`; пункт без `id` — новый; дела с уже применённым чек-листом не меняются |
+| POST | `/crm/doc-templates/{id}/copy` `{country?, visa_type?}` | копия с теми же пунктами |
+| POST | `/crm/cases/{id}/docs/apply` `{template_id}` | чек-лист из шаблона или только недостающие пункты («Добавить новые пункты»); история `docs_applied {added}` |
+| POST | `/crm/cases/{id}/docs` `{title, required?, has_expiry?}` | свой пункт дела |
+| PATCH | `/crm/case-docs/{id}` `{status: missing\|present\|not_needed, valid_until?, note?}` | отметка; `state` в ответе: `expired` / `expiring` (за 30 дней, `days_left`); заметка шифруется |
+| GET | `/crm/lead-statuses` | список владельца (10 начальных, цвета его Google-таблицы) |
+| POST / PATCH | `/crm/lead-statuses`, `/crm/lead-statuses/{id}` `{name, hint, color, group, position?, archived?}` | удаления нет, только архив; группы `no_answer\|thinking\|hot\|info_given\|lost\|other_region` |
+| POST | `/crm/cases/{id}/lead-status` `{lead_status_id, call_date?}` | статус лида и «Gaplashilgan sana» (по умолчанию сегодня, будущая — `422`); этап не меняется; закрытое дело — `409 crm_case_closed`; история `lead_status {from, to, call_date}` |
+| GET | `/crm/reports/leads?year=&month=` | «Где теряем лиды»: `total`, `by_status`, `by_group`, `by_brand`, `by_source`, `by_manager`, `closed_by_reason`, `closed_by_stage` — только количества. Лид считается в месяце последнего звонка, без звонка — в месяце создания дела |
+| GET / POST / PATCH | `/crm/universities` `{name, country, kind: percent\|fixed, percent \| fixed_minor + currency, note, archived?}` | **Personal.** Справочник вузов, условия по умолчанию |
+| POST | `/crm/cases/{id}/commissions` `{university_id, kind, percent + tuition_minor \| amount_minor, currency: USD\|UZS\|EUR\|CAD\|GBP, due_date, partner_name?, partner_kind?, partner_percent \| partner_minor}` | **Personal.** Только дело «Учёба за рубежом» (иначе `409 crm_not_study`); процент — от введённой стоимости обучения |
+| PATCH / DELETE | `/crm/commissions/{id}` | **Personal.** Только пока не получена (`409 crm_payment_received`) |
+| POST | `/crm/commissions/{id}/receive` `{received_date, received_minor?, rate? (UZS), usd_minor? (EUR/CAD/GBP)}` | **Personal.** Курсы ЦБ дня получения (EUR/CAD/GBP через UZS); нет курса — `409 crm_rate_unavailable`, тогда сумма в USD или курс UZS вводятся руками; сумма в USD фиксируется один раз |
+| POST | `/crm/commissions/{id}/unreceive` | **Personal.** Вернуть в «Ожидается» |
+| GET | `/crm/money?year=&month=` | **Personal.** Получено в USD: оплаты услуг + комиссии за вычетом доли партнёра; по брендам, направлениям, месяцам года; ожидаемое отдельно; консульские сборы не входят; `goal {goal_minor, goal_start, received_usd_minor}` — только полученное с даты начала по сегодня |
+| PATCH | `/crm/money/settings` `{goal_minor?, goal_start?}` | **Personal.** Цель (по умолчанию 1 000 000 USD с 01.01.2027) |
+| GET | `/crm/rates/{день}?currency=USD\|EUR\|CAD\|GBP` | курс ЦБ валюты на день |
+| POST | `/crm/export` `{pin, start: YYYY-MM, end: YYYY-MM, brand?, manager_id?, lead_status_id?, closed?}` | **Personal + PIN ещё раз** (`401 invalid_pin`). Файл `.xlsx` (`Content-Disposition: attachment`, `no-store`): лист на месяц («Lid statusi» со списком и цветом, «Gaplashilgan sana» `ДД.ММ.ГГГГ`, «Telefon raqami» текстом…), скрытый лист «Statuslar», лист «Jami» с таблицей и диаграммой. Не больше 24 месяцев (`422 crm_period_too_long`). JARVIS файл не хранит; журнал `crm.export {rows, start, end, filters}` |
+
+Журнал CRM-2: `crm.template.*` (`created`, `updated`, `archived`, `restored` — с названием шаблона «страна · направление · тип визы»; повторный «Вернуть» ничего не пишет), `crm.case.docs`, `crm.case.doc`, `crm.lead_status.*`, `crm.case.lead_status`, `crm.university.*`, `crm.commission.*`, `crm.money.settings`, `crm.export` — только id, статусы, даты и количества, без имён, телефонов, вузов, процентов и сумм комиссий.
+
+`GET /version.json` (без входа, `no-store`) — `{build}` собранного интерфейса (F-49): открытая страница сравнивает его со своим и предлагает «Обновить».
+
 ## 13. Автоматизации
 
 | Метод | Путь |

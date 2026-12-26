@@ -11,11 +11,15 @@ import { ApiError } from "../../api/client";
 import {
   BRANDS, CLOSE_REASONS, CURRENCIES, DIRECTIONS, STAGES, crmApi, formatDate, formatDateTime, formatMoney, inPriceCurrency,
   sumText, toMinor,
-  useCase, useCrmMeta, useCrmMutation, type Case, type CaseEvent, type Currency, type Payment, type PaymentKind,
+  useCase, useCrmMeta, useCrmMutation, type Case, type CaseEvent, type Currency, type LeadStatus, type Payment, type PaymentKind,
 } from "../../api/crm";
 import { ConfirmDialog, Modal } from "../../components/Modal";
 import { useToast } from "../../components/Toasts";
 import { CgBanner, StageName, useCrmError } from "./CrmPage";
+import { CaseDocs } from "./CrmDocs";
+import { LeadStatusBlock } from "./CrmLeads";
+import { StudyBlock } from "./CrmMoney";
+import { Money } from "./Money";
 
 export default function CrmCasePage() {
   const { t } = useTranslation();
@@ -117,6 +121,10 @@ function CaseCard({ item }: { item: Case }) {
         )}
       </section>
 
+      <LeadStatusBlock key={`${item.lead_status_id}-${item.call_date}`} item={item} />
+
+      <CaseDocs item={item} />
+
       <section className="panel stack" data-testid="crm-payments">
         <h2>{t("crm.payments")}</h2>
         <Totals item={item} />
@@ -124,7 +132,7 @@ function CaseCard({ item }: { item: Case }) {
           {(item.payments ?? []).map((p) => (
             <li key={p.id} className="crm-case" data-testid="crm-payment">
               <span>
-                <strong>{formatMoney(p.amount_minor, p.currency)}</strong> · {p.label}
+                <strong><Money minor={p.amount_minor} currency={p.currency} /></strong> · {p.label}
                 {p.kind === "consular_fee" && <span className="tag tag--quiet">{t("crm.kinds.consular_fee")}</span>}
               </span>
               <span className="mini-list__meta">
@@ -150,6 +158,8 @@ function CaseCard({ item }: { item: Case }) {
           <button type="button" className="btn" onClick={() => setDialog("payment")} data-testid="crm-add-payment">{t("crm.addPayment")}</button>
         </div>
       </section>
+
+      {item.secret && item.direction === "study" && <StudyBlock item={item} />}
 
       <section className="panel">
         <h2>{t("crm.history")}</h2>
@@ -192,7 +202,7 @@ function Totals({ item }: { item: Case }) {
   return (
     <dl className="kv" data-testid="crm-totals">
       <dt>{t("crm.fields.price_minor")}</dt>
-      <dd>{totals.price_minor !== null && totals.price_currency ? formatMoney(totals.price_minor, totals.price_currency) : t("crm.noPrice")}</dd>
+      <dd>{totals.price_minor !== null && totals.price_currency ? <Money minor={totals.price_minor} currency={totals.price_currency} /> : t("crm.noPrice")}</dd>
       <dt>{t("crm.received")}</dt>
       <dd data-testid="crm-total-received">
         {sumText(totals.received)}
@@ -203,7 +213,7 @@ function Totals({ item }: { item: Case }) {
         <>
           <dt>{totals.balance_minor < 0 ? t("crm.overpaid") : t("crm.balance")}</dt>
           <dd data-testid="crm-balance">
-            <strong>{totals.balance_minor < 0 ? t("crm.overpaidSum", { amount: formatMoney(-totals.balance_minor, totals.price_currency) }) : formatMoney(totals.balance_minor, totals.price_currency)}</strong>
+            <strong>{totals.balance_minor < 0 ? t("crm.overpaidSum", { amount: formatMoney(-totals.balance_minor, totals.price_currency) }) : <Money minor={totals.balance_minor} currency={totals.price_currency} />}</strong>
             {totals.balance_mixed && <span className="small muted"> · {t("crm.balanceMixed")}</span>}
           </dd>
         </>
@@ -214,8 +224,15 @@ function Totals({ item }: { item: Case }) {
   );
 }
 
+function leadNote(t: T, data: Record<string, unknown>, statuses: LeadStatus[]): string {
+  const name = (id: unknown) => statuses.find((s) => s.id === id)?.name ?? t("crm2.noLeadStatus");
+  const day = typeof data.call_date === "string" ? ` · ${t("crm2.calledOn", { date: formatDate(data.call_date) })}` : "";
+  return `${name(data.from)} → ${name(data.to)}${day}`;
+}
+
 function EventRow({ event }: { event: CaseEvent }) {
   const { t } = useTranslation();
+  const statuses = useCrmMeta().data?.lead_statuses ?? [];
   const data = event.data ?? {};
   let text = t(`crm.events.${event.kind}`, { defaultValue: event.kind });
   if (event.kind === "stage") text = `${event.from_stage} → ${event.to_stage}. ${t(`crm.stages.${event.to_stage}`)}`;
@@ -223,6 +240,9 @@ function EventRow({ event }: { event: CaseEvent }) {
   if (event.kind === "closed" && typeof data.reason === "string") text += ` · ${t(`crm.reasons.${data.reason}`)}`;
   if (event.kind === "payment" && typeof data.kind === "string") text += ` · ${t(`crm.kinds.${data.kind}`)}`;
   if (event.kind.startsWith("payment_")) text += ` · ${paymentNote(t, data)}`;
+  if (event.kind === "lead_status") text += ` · ${leadNote(t, data, statuses)}`;
+  if (event.kind === "docs_applied" && typeof data.added === "number") text += ` · ${t("crm2.added", { count: data.added })}`;
+  if (event.kind === "doc_updated" && typeof data.status === "string") text += ` · ${t(`crm2.docStatuses.${data.status}`)}`;
   return (
     <li>
       <span>{text}</span>
@@ -490,7 +510,7 @@ function ReceiveDialog({ item, payment, onClose }: { item: Case; payment: Paymen
         </label>
         {uzs && (
           <>
-            {cbu.isFetching && <p className="muted small">{t("crm.rateLoading")}</p>}
+            {cbu.isFetching && <p className="muted small" data-testid="crm-rate-loading">{t("crm2.rateLoadingFor", { date: formatDate(day) })}</p>}
             {cbu.data && !manual && (
               <p className="banner banner--ok" data-testid="crm-rate-cbu">
                 {t("crm.rateOfDay", { date: formatDate(cbu.data.date), rate: Number(cbu.data.rate).toLocaleString("ru-RU", { maximumFractionDigits: 2 }), set: formatDate(cbu.data.set_date) })}
@@ -498,7 +518,8 @@ function ReceiveDialog({ item, payment, onClose }: { item: Case; payment: Paymen
             )}
             {unavailable && <p className="banner banner--warn" role="alert" data-testid="crm-rate-unavailable">{t("crm.rateUnavailable", { date: formatDate(day) })}</p>}
             {future && <p className="form-error" role="alert">{t("errors.crm_date_in_future")}</p>}
-            {!unavailable && cbu.data && (
+            {!unavailable && (cbu.data || cbu.isFetching) && (
+              // F-51: the owner may type the rate at once, without waiting for the CBU answer
               <label className="check"><input type="checkbox" checked={manual} onChange={(e) => { setManual(e.target.checked); setSure(false); }} data-testid="crm-rate-manual-toggle" /> {t("crm.rateOverride")}</label>
             )}
             {typed && (

@@ -50,7 +50,7 @@ def test_each_pattern_is_redacted(text: str, secret: str, label: str) -> None:
         "card 4111 1111 1111 1112 fails Luhn",
         "iban GB00WEST12345698765432 bad checksum",
         "order 123456789 total 1500000 UZS",
-        "phone +998 90 123 45 67",
+        "phone +998 00 123 45 67",
         "date 2026-12-05T16:46:00Z",
         "path C:\\Users\\owner\\Documents\\Jarvis\\report_2026.xlsx",
         "this_is_a_long_identifier_without_any_digits_inside",

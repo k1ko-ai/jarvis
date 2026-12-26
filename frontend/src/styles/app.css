@@ -406,8 +406,39 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .crm .mini-list__meta { white-space: normal; overflow-wrap: anywhere; }
 .crm-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .crm .kv dd { overflow-wrap: anywhere; }
+/* the label gives way and wraps; a sum in the value keeps its width (remark 7) */
+.crm .kv { grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr); }
+.crm .kv dt { min-width: 0; overflow-wrap: anywhere; }
+/* CRM-2 (D-75): lead status chips in the owner's sheet colours, checklists, report bars, the goal. */
+.crm-filters input[type="month"] { min-height: var(--tap); }
+.lead-chip { font-weight: 600; }
+.crm-case__tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.doc-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.doc-item { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.doc-item > input:first-child { flex: 1 1 200px; min-width: 0; }
+.doc-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.doc-row__title { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.doc-row__controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.doc-row__controls input[type="text"], .doc-row__controls input:not([type]) { min-width: 0; flex: 1 1 140px; }
+.tag.warn { border-color: var(--warn); background: transparent; }
+.report-row { display: grid; grid-template-columns: minmax(120px, 2fr) 3fr auto; gap: 10px; align-items: center; }
+.report-row__label { min-width: 0; overflow-wrap: anywhere; }
+.report-row__bar, .progress { display: block; height: 10px; border-radius: 999px; background: var(--bg-1); border: 1px solid var(--line); overflow: hidden; }
+.report-row__bar > span, .progress > span { display: block; height: 100%; background: var(--accent, #4f8cff); }
+.report-row__count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.progress { height: 14px; }
+.money-big { font-size: 28px; font-weight: 600; margin: 4px 0 12px; font-variant-numeric: tabular-nums; }
+.update-banner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 @media (max-width: 760px) {
   .crm-board { grid-template-columns: minmax(0, 1fr); }
+  .report-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .report-row__bar { grid-column: 1 / -1; grid-row: 2; }
   /* a control scrolled to on a CRM screen stops clear of the pinned top bar and the bottom menu */
   html:has(.crm) { scroll-padding-top: calc(2 * var(--topbar-h) + var(--safe-top)); scroll-padding-bottom: calc(var(--bottombar-h) + var(--safe-bottom) + 16px); }
 }
+
+/* CRM-2 remarks: a refused value stays visible but red; sums never break across lines */
+.input--error { border-color: var(--danger) !important; box-shadow: 0 0 0 1px var(--danger); }
+.doc-row__note { display: flex; flex-direction: column; gap: 2px; flex: 1 1 140px; min-width: 0; }
+.doc-row__note input { width: 100%; min-width: 0; }
+.money-amount { white-space: nowrap; }

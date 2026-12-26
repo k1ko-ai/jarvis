@@ -1,20 +1,27 @@
 /**
  * CRM-1 (D-74): «Дела» by the 9 stages, «Клиенты», «Долги» and «Менеджеры». Owner only; made-up
  * data only until the checklist before real clients is done (CG-1 banner on every CRM screen).
+ * CRM-2 (D-75): «Шаблоны документов», «Статусы лидов», «Отчёты»; in Personal only, «Вузы», «Деньги»
+ * and the Excel export.
  */
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  BRANDS, CURRENCIES, DIRECTIONS, LANGUAGES, SOURCES, STAGES, crmApi, crmRefusal, formatDate, formatMoney, toMinor,
-  useCases, useClient, useClients, useCrmMeta, useCrmMutation, useDebts, usePhoneLookup,
+  BRANDS, CURRENCIES, DIRECTIONS, LANGUAGES, SOURCES, STAGES, crmApi, crmRefusal, formatDate, toMinor,
+  useCases, useClient, useClients, useCrmMeta, useCrmMutation, useCrmScope, useDebts, usePhoneLookup,
   type Case, type CaseFilters, type Client, type Currency, type DebtItem,
 } from "../../api/crm";
+import { DocsBadge, TemplatesTab } from "./CrmDocs";
+import { LeadChip, LeadStatusesTab, ReportsTab } from "./CrmLeads";
+import { ExportDialog, MoneyTab, UniversitiesTab } from "./CrmMoney";
 import { ApiError } from "../../api/client";
 import { Modal } from "../../components/Modal";
 import { useErrorText, useToast } from "../../components/Toasts";
+import { Money } from "./Money";
 
-const TABS = ["cases", "clients", "debts", "managers"] as const;
+const TABS = ["cases", "clients", "debts", "reports", "templates", "leads", "managers", "universities", "money"] as const;
+const PERSONAL_TABS: readonly string[] = ["universities", "money"];
 type Tab = (typeof TABS)[number];
 
 export function CgBanner() {
@@ -46,13 +53,15 @@ export function StageName({ stage }: { stage: number }) {
 export default function CrmPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
-  const tab: Tab = (TABS as readonly string[]).includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "cases";
+  const scope = useCrmScope();
+  const tabs = TABS.filter((name) => scope.personal || !PERSONAL_TABS.includes(name));
+  const tab: Tab = (tabs as readonly string[]).includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "cases";
   return (
     <div className="page crm" data-testid="crm-page">
       <h1 className="page__title">{t("crm.title")}</h1>
       <CgBanner />
       <div className="chips" role="tablist" aria-label={t("crm.title")}>
-        {TABS.map((name) => (
+        {tabs.map((name) => (
           <button
             key={name} type="button" role="tab" aria-selected={tab === name} data-testid={`crm-tab-${name}`}
             className="chip" onClick={() => setParams({ tab: name })}
@@ -65,6 +74,11 @@ export default function CrmPage() {
       {tab === "clients" && <ClientsTab />}
       {tab === "debts" && <DebtsTab />}
       {tab === "managers" && <ManagersTab />}
+      {tab === "reports" && <ReportsTab />}
+      {tab === "templates" && <TemplatesTab />}
+      {tab === "leads" && <LeadStatusesTab />}
+      {tab === "universities" && <UniversitiesTab />}
+      {tab === "money" && <MoneyTab />}
     </div>
   );
 }
@@ -76,6 +90,8 @@ function CasesTab() {
   const meta = useCrmMeta();
   const [filters, setFilters] = useState<CaseFilters>({});
   const [adding, setAdding] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const scope = useCrmScope();
   const cases = useCases(filters);
   const crmError = useCrmError();
   const set = (patch: CaseFilters) => setFilters((f) => ({ ...f, ...patch }));
@@ -95,9 +111,14 @@ function CasesTab() {
           <option value="">{t("crm.allStages")}</option>
           {STAGES.map((s) => <option key={s} value={s}>{s}. {t(`crm.stages.${s}`)}</option>)}
         </select>
+        <select aria-label={t("crm2.leadStatus")} value={filters.lead_status_id ?? ""} onChange={(e) => set({ lead_status_id: e.target.value })} data-testid="crm-filter-lead">
+          <option value="">{t("crm2.allStatuses")}</option>
+          {meta.data?.lead_statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
         <input type="search" placeholder={t("crm.search")} value={filters.q ?? ""} onChange={(e) => set({ q: e.target.value })} data-testid="crm-search" />
         <label className="check"><input type="checkbox" checked={!!filters.closed} onChange={(e) => set({ closed: e.target.checked })} data-testid="crm-show-closed" /> {t("crm.showClosed")}</label>
         <button type="button" className="btn btn--primary" onClick={() => setAdding(true)} data-testid="crm-new-case">{t("crm.addCase")}</button>
+        {scope.personal && <button type="button" className="btn" onClick={() => setExporting(true)} data-testid="crm-export">{t("crm2.export")}</button>}
       </div>
       {cases.isLoading && <p className="muted">{t("app.loading")}</p>}
       {cases.isError && <p className="form-error" role="alert">{crmError(cases.error)}</p>}
@@ -115,15 +136,19 @@ function CasesTab() {
         </div>
       )}
       {adding && <NewCaseDialog onClose={() => setAdding(false)} />}
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
     </section>
   );
 }
 
 function CaseRow({ item }: { item: Case }) {
   const { t } = useTranslation();
+  const meta = useCrmMeta();
+  const status = meta.data?.lead_statuses.find((s) => s.id === item.lead_status_id);
   return (
     <li className="crm-case" data-testid="crm-case">
       <Link className="link" to={`/crm/cases/${item.id}`}>{item.client_name}</Link>
+      <span className="crm-case__tags">{status && <LeadChip status={status} />}<DocsBadge item={item} /></span>
       <span className="mini-list__meta">
         {t(`crm.brands.${item.brand}`)} · {item.visa_country} · {item.visa_type}
         {item.manager_name ? ` · ${item.manager_name}` : ""}
@@ -142,7 +167,7 @@ function ClientFields({ draft, set, withPhone = true }: { draft: ClientDraft; se
     <>
       {withPhone && (
         <label className="field"><span>{t("crm.fields.phone")}</span>
-          <input inputMode="tel" autoComplete="off" value={draft.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="+998 90 000-00-01" data-testid="crm-phone" />
+          <input inputMode="tel" autoComplete="off" value={draft.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="+998 00 000-00-01" data-testid="crm-phone" />
         </label>
       )}
       <label className="field"><span>{t("crm.fields.name")}</span>
@@ -417,7 +442,7 @@ function DebtBlock({ title, items, testId, overdue }: { title: string; items: De
           <li key={d.id} className="crm-case" data-testid="crm-debt">
             <Link className="link" to={`/crm/cases/${d.case_id}`}>{d.client_name}</Link>
             <span className="mini-list__meta">
-              {d.label} · <strong>{formatMoney(d.amount_minor, d.currency)}</strong> · {t(`crm.brands.${d.brand}`)} · {d.visa_country}
+              {d.label} · <strong><Money minor={d.amount_minor} currency={d.currency} /></strong> · {t(`crm.brands.${d.brand}`)} · {d.visa_country}
               {" · "}{overdue || d.days_overdue > 0
                 ? <span className={overdue ? undefined : "warn"} data-testid={overdue ? undefined : "crm-consular-overdue"}>{t("crm.debts.since", { date: formatDate(d.due_date), days: d.days_overdue })}</span>
                 : t("crm.debts.due", { date: formatDate(d.due_date) })}

@@ -27,7 +27,7 @@ from app.memory.service import MemoryService
 from app.services import audit
 from app.services.settings import get_user
 
-ACTOR = "owner"  # CRM-1: only the owner works in the CRM (managers sign in from CRM-3)
+ACTOR = "owner"  # CRM-1/2: only the owner works in the CRM (managers sign in from CRM-3)
 
 
 def cipher_of(memory: MemoryService | None) -> MemoryCipher:
@@ -667,7 +667,13 @@ async def case_out(
     client: CrmClient | None = None,
     managers_by_id: dict[str, CrmManager] | None = None,
     full: bool = False,
+    secret: bool = False,
 ) -> dict[str, Any]:
+    """One case. ``secret`` (CRM-2: Personal workspace only) adds the university commissions and the
+    student's total; elsewhere they and their history lines are not in the answer at all."""
+    from app.crm import docs as crm_docs  # CRM-2 modules build on this one
+    from app.crm import study
+
     client = client or await get_client(db, row.client_id)
     if managers_by_id is None:
         managers_by_id = {m.id: m for m in await managers(db)}
@@ -701,7 +707,12 @@ async def case_out(
         "created_at": row.created_at,
         "updated_at": row.updated_at,
         "totals": totals(row, payments),
+        "lead_status_id": row.lead_status_id,
+        "call_date": row.call_date,
     }
+    day = await today(db)
+    case_docs = await crm_docs.case_docs(db, row.id)
+    out["docs_summary"] = crm_docs.summary(case_docs, day)
     if full:
         out["note"] = cipher.decrypt_text(row.note_enc, row.id)
         out["close_comment"] = cipher.decrypt_text(row.close_comment_enc, row.id)
@@ -722,7 +733,21 @@ async def case_out(
                 "data": json.loads(e.data_json) if e.data_json else None,
             }
             for e in events
+            if secret or not e.kind.startswith("commission")
         ]
+        out["docs"] = [crm_docs.doc_out(cipher, d, day) for d in case_docs]
+        out["doc_template_id"] = row.doc_template_id
+        out["doc_suggestion"] = None if case_docs else await crm_docs.suggest(db, row)
+        out["secret"] = secret
+        if secret:
+            rows = await study.commissions_of(db, row.id)
+            names = {u.id: u for u in await study.universities(db)} | {
+                u.id: u for u in await study.universities(db, archived=True)
+            }
+            out["commissions"] = [
+                study.commission_out(cipher, c, names.get(c.university_id), day) for c in rows
+            ]
+            out["student_total"] = study.student_total(out["totals"], rows)
     return out
 
 
@@ -735,8 +760,11 @@ async def list_cases(
     stage: int | None = None,
     closed: bool = False,
     q: str = "",
+    lead_status_id: int | None = None,
 ) -> list[dict[str, Any]]:
     query = select(CrmCase).where(CrmCase.closed_at.is_not(None) if closed else CrmCase.closed_at.is_(None))
+    if lead_status_id:
+        query = query.where(CrmCase.lead_status_id == lead_status_id)
     if brand:
         query = query.where(CrmCase.brand == brand)
     if manager_id:

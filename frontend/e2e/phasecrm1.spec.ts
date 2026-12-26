@@ -18,7 +18,7 @@ const heading = () => page.getByRole("heading", { level: 1 });
 const nav = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
 const modal = () => page.getByRole("dialog");
 const NAME = "Синтетика Клиент Один";
-const PHONE = "+998 90 000-00-11";
+const PHONE = "+998 00 123-45-11";
 
 async function openCrm(tab?: string) {
   await nav("CRM").click();
@@ -106,7 +106,7 @@ test("a new case with a new client; a passport number is refused and nothing is 
 test("the same phone typed another way finds the client: no second client is made", async () => {
   await openCrm("Дела");
   await page.getByTestId("crm-new-case").click();
-  await page.getByTestId("crm-phone").fill("900000011");
+  await page.getByTestId("crm-phone").fill("001234511");
   await expect(page.getByTestId("crm-duplicate")).toContainText(NAME);
   await expect(page.getByTestId("crm-create")).toBeDisabled();
   await page.getByTestId("crm-use-existing").click();
@@ -309,6 +309,6 @@ test("the Journal shows CRM changes without the client's name or phone", async (
   await expect(page.getByText("CRM: оплата удалена")).toBeVisible();
   const text = await page.locator("main").innerText();
   expect(text).not.toContain(NAME);
-  expect(text).not.toContain("000-00-11");
+  expect(text).not.toContain("123-45-11");
   expect(text).not.toContain("AB1234567");
 });

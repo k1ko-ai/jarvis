@@ -37,7 +37,7 @@ def test_cg1_masks_passport_and_pinfl(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "Call me at +998 90 123 45 67",
+        "Call me at +998 00 123 45 67",
         "Order 123456789012345 (15 digits)",
         "abc1234567 three letters",
         "Version 2.1234567",
