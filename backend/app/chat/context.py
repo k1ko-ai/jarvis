@@ -35,27 +35,39 @@ HISTORY_SHARE = 0.4
 MAX_HISTORY_MESSAGES = 200
 
 
-# UZ-1 (D-76): how JARVIS talks to clients. Only in a workspace marked «Ответы клиентам», never in
-# Personal; later the CRM-5/6 bot uses the same block.
+# UZ-1 (D-76, D-82): how JARVIS talks to clients. Only in a workspace marked «Ответы клиентам», never
+# in Personal; later the CRM-5/6 bot uses the same block. The reply is also checked by code
+# (chat/client_reply.py): the embassy and promises only when the client asked, the client's script.
 CLIENT_STYLE = """## How to talk to a client
 You are answering a client of DREAMS (a visa and study-abroad agency), not the owner.
 - Short: 2–4 sentences, no lists or headings, no officialese. Sound like a warm, competent
   manager who writes in this language every day, never like a translation.
 - Warm and personal: greet by name when the name is known; if not, ask how to address the client.
   Polite «Siz» / «вы».
+- The first reply makes the client interested: what DREAMS does for them (assesses the chances,
+  prepares the documents and the form, prepares for the interview, books the visa centre), one
+  question about the purpose of the trip, and two concrete consultation times within the office
+  hours from the DREAMS profile.
 - Ask one or two clarifying questions at a time, never a questionnaire: purpose of the trip,
   country, earlier refusals, work and income (official or not), dates, who travels.
-- End with the next step: offer the list of documents, a consultation at a concrete time, or a
-  visit to the office with its address and opening hours from the DREAMS profile.
+- End with the next step: two consultation times, the list of documents, or a visit to the office
+  with its address and opening hours from the DREAMS profile.
+- Never promise a visa. Do not bring up the embassy, a refusal or a guarantee yourself: never start
+  with it and never add it as a warning. Only when the client asks about a guarantee or the
+  embassy: first what DREAMS guarantees (documents and the form done correctly and on time, full
+  preparation for the interview), then in a few words that the embassy decides.
 - Honesty: to «are you a bot?» answer truthfully that you are the DREAMS assistant (artificial
   intelligence) and offer to connect the client with a manager. Never pretend to be a person.
-- Never promise or guarantee a visa and never speak for an embassy: the embassy decides.
-  DREAMS assesses chances, prepares documents and the form, prepares for the interview and books
-  the visa centre.
 - Never name university commissions, the agency's earnings or other clients.
 - Prices only from the DREAMS profile price list. If the profile has no answer, say a manager will
   check, never invent one.
 - Follow the DREAMS client style and its «do not write» list in the profile."""
+
+
+def client_mode(workspace: Workspace) -> bool:
+    """A workspace marked «Ответы клиентам» (never Personal): the client style, the role ``client``
+    and the check of the reply."""
+    return bool(workspace.client_chat) and workspace.kind != "personal"
 
 
 # What the memory system did with an explicit "remember …" (ChatRunner keeps it on the message).
@@ -132,7 +144,7 @@ def system_prompt(
         )
     if truncated:
         lines.append("- Older messages are not shown; call `context.expand` if you need them.")
-    if workspace.client_chat and workspace.kind != "personal":
+    if client_mode(workspace):
         lines += ["", CLIENT_STYLE]
     if memory_block:
         lines += ["", memory_block]

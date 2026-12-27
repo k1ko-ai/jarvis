@@ -99,7 +99,7 @@ const uz: Dict = {
     models: "Modellar", noModels: "Modellar roʻyxatini yuklash uchun aloqani tekshiring", pricing: "Narxlar, 1 mln token uchun $ (kirish / chiqish)", budget: "Oylik byudjet, $", budgetGlobal: "Umumiy oylik AI byudjeti, $", noLimit: "limitsiz", spent: "Shu oyda sarflangan", spentIncludes: "Bunga chat, jonli suhbat va OpenAI orqali nutqni tanib olish kiradi.",
     roles: "Model rollari", role: "Rol", model: "Model", fallback: "Zaxira model", policy: "Model javob bermasa", unassigned: "tayinlanmagan", saveRoles: "Rollarni saqlash",
     policies: { never: "Xatoni koʻrsatish", ask: "Mendan soʻrash", auto: "Almashtirish va belgilash" },
-    roleNames: { main: "Asosiy chat", fast: "Tezkor", reasoning: "Mulohaza", coding: "Kod", vision: "Rasmlar", embedding: "Embeddinglar", summarization: "Xulosalar", research: "Tadqiqot", business: "Biznes", transcription: "Nutqni yozish" },
+    roleNames: { main: "Asosiy chat", fast: "Tezkor", reasoning: "Mulohaza", coding: "Kod", vision: "Rasmlar", embedding: "Embeddinglar", summarization: "Xulosalar", client: "Mijozlarga javoblar", research: "Tadqiqot", business: "Biznes", transcription: "Nutqni yozish" },
     states: { ok: "Meʼyorida", warning: "80%+ sarflangan", exceeded: "Limit tugadi", unlimited: "Limitsiz" },
     status: { ok: "Ishlayapti", error: "Xato", unknown: "Tekshirilmagan" }, widget: "AI provayderlar", unknownPrice: "narx koʻrsatilmagan — byudjet nazorat qilinmaydi",
   },

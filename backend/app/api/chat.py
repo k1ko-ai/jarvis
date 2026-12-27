@@ -177,7 +177,8 @@ async def _preflight(
         raise ApiError(409, "conflict", "JARVIS is still answering in this conversation")
     agent = await _agent(db, conversation.agent_id)
     try:
-        target = await resolve_target(db, runtime.llm, conversation, agent, images)
+        client = ctx_builder.client_mode(workspace)
+        target = await resolve_target(db, runtime.llm, conversation, agent, images, client)
         await check_workspace_allows(db, workspace, target.provider)
     except RunFailed as exc:
         raise _failed(exc) from None

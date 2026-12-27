@@ -97,7 +97,7 @@ const en = {
     models: "Models", noModels: "Test the connection to load models", pricing: "Prices, $ per 1M tokens (in / out)", budget: "Monthly budget, $", budgetGlobal: "Total monthly AI budget, $", noLimit: "no limit", spent: "Spent this month", spentIncludes: "Includes chat, the live conversation and speech recognition through OpenAI.",
     roles: "Model roles", role: "Role", model: "Model", fallback: "Backup model", policy: "If the model fails", unassigned: "not assigned", saveRoles: "Save roles",
     policies: { never: "Show the error", ask: "Ask me first", auto: "Switch and mark it" },
-    roleNames: { main: "Main chat", fast: "Fast", reasoning: "Reasoning", coding: "Coding", vision: "Images", embedding: "Embeddings", summarization: "Summaries", research: "Research", business: "Business", transcription: "Transcription" },
+    roleNames: { main: "Main chat", fast: "Fast", reasoning: "Reasoning", coding: "Coding", vision: "Images", embedding: "Embeddings", summarization: "Summaries", client: "Client replies", research: "Research", business: "Business", transcription: "Transcription" },
     states: { ok: "OK", warning: "80%+ used", exceeded: "Limit reached", unlimited: "No limit" },
     status: { ok: "Working", error: "Error", unknown: "Not checked" }, widget: "AI providers", unknownPrice: "price unknown — budget not enforced",
   },

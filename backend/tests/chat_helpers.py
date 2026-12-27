@@ -65,6 +65,8 @@ def setup_chat(
         add_provider(client, me, "backup", kind="anthropic")
         role.update({"fallback_provider_id": "backup", "fallback_model": "backup-small"})
     set_role(client, me, **role)
+    # replies in a workspace marked «Ответы клиентам» use the role client (D-79), no fallback
+    set_role(client, me, "client", provider_id="primary", model="primary-small", fallback_policy="never")
 
 
 def new_conversation(client: TestClient, me: Device, workspace_id: str) -> str:

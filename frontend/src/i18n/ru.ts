@@ -99,7 +99,7 @@ const ru: Dict = {
     models: "Модели", noModels: "Проверьте связь, чтобы загрузить список моделей", pricing: "Цены, $ за 1 млн токенов (вход / выход)", budget: "Бюджет на месяц, $", budgetGlobal: "Общий бюджет AI на месяц, $", noLimit: "без лимита", spent: "Потрачено в этом месяце", spentIncludes: "Сюда входят чат, живой разговор и распознавание речи через OpenAI.",
     roles: "Роли моделей", role: "Роль", model: "Модель", fallback: "Резервная модель", policy: "Если модель не отвечает", unassigned: "не назначена", saveRoles: "Сохранить роли",
     policies: { never: "Показать ошибку", ask: "Спросить меня", auto: "Переключить и отметить" },
-    roleNames: { main: "Основной чат", fast: "Быстрая", reasoning: "Рассуждения", coding: "Код", vision: "Изображения", embedding: "Эмбеддинги", summarization: "Сводки", research: "Исследования", business: "Бизнес", transcription: "Расшифровка речи" },
+    roleNames: { main: "Основной чат", fast: "Быстрая", reasoning: "Рассуждения", coding: "Код", vision: "Изображения", embedding: "Эмбеддинги", summarization: "Сводки", client: "Ответы клиентам", research: "Исследования", business: "Бизнес", transcription: "Расшифровка речи" },
     states: { ok: "Норма", warning: "Израсходовано 80%+", exceeded: "Лимит исчерпан", unlimited: "Без лимита" },
     status: { ok: "Работает", error: "Ошибка", unknown: "Не проверен" }, widget: "AI-провайдеры", unknownPrice: "цена не указана — бюджет не контролируется",
   },
