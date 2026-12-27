@@ -31,6 +31,7 @@ from app.security.deps import Auth, DbDep, RuntimeDep, WorkspaceId
 from app.services import audit
 from app.services.settings import get_value, set_value
 from app.voice import service as voice_svc
+from app.voice import tts_compare
 from app.voice.base import ENGINES, FALLBACK_CODES, LOCALES, SpeechService, SttService, VoiceError
 from app.voice.correct import correct
 from app.voice.formatter import for_speech
@@ -407,6 +408,83 @@ async def preview(body: PreviewIn, ctx: Auth, db: DbDep, runtime: RuntimeDep) ->
     )
     await db.commit()
     return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- UZ-1: «Сравнить голоса»
+
+
+async def _tts_state(db: AsyncSession) -> dict[str, Any]:
+    stored = await get_value(db, tts_compare.SETTING)
+    if isinstance(stored, dict) and "numbers" in stored:
+        return dict(stored)
+    state = tts_compare.new_state()
+    await set_value(db, tts_compare.SETTING, state)
+    await db.commit()
+    return state
+
+
+@router.get("/tts-compare")
+async def tts_compare_view(_ctx: Auth, db: DbDep) -> dict[str, Any]:
+    return tts_compare.view(await _tts_state(db))
+
+
+class TtsPlayIn(BaseModel):
+    phrase: int = Field(ge=1, le=len(tts_compare.PHRASES))
+    n: int = Field(ge=1, le=20)
+
+
+@router.post("/tts-compare/play")
+async def tts_compare_play(body: TtsPlayIn, ctx: Auth, db: DbDep, runtime: RuntimeDep) -> Response:
+    """One phrase in one numbered voice; the audio goes to the browser only, never to disk."""
+    _not_stopped(runtime)
+    option = tts_compare.option_of(await _tts_state(db), body.n)
+    if option is None:
+        raise not_found("Voice")
+    text = tts_compare.text_for(option, body.phrase)
+    try:
+        settings = await voice_svc.read_settings(db)
+        speech = _speech(runtime, settings)
+        await voice_svc.check_limit(db, settings, tts_chars=len(text))
+        await db.commit()  # F-10: no write lock while Azure works
+        audio = await speech.speak(text, "uz", option.voice)
+    except VoiceError as exc:
+        raise _api_error(exc) from None
+    await voice_svc.add_usage(db, tts_chars=len(text))
+    await audit.append(
+        db, "voice.speak", data={"chars": len(text), "language": "uz", "device_id": ctx.device_id}
+    )
+    await db.commit()
+    return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
+class TtsMarkIn(BaseModel):
+    phrase: int = Field(ge=1, le=len(tts_compare.PHRASES))
+    script: Literal["latn", "cyrl"]
+    n: int = Field(ge=1, le=20)
+    score: int | None = Field(default=None, ge=1, le=5)
+    note: str = Field(default="", max_length=300)
+
+
+@router.put("/tts-compare/mark")
+async def tts_compare_mark(body: TtsMarkIn, _ctx: Auth, db: DbDep) -> dict[str, Any]:
+    state = await _tts_state(db)
+    option = tts_compare.option_of(state, body.n)
+    if option is None or option.script != body.script:
+        raise not_found("Voice")
+    state["marks"][f"{body.phrase}-{body.script}:{body.n}"] = {"score": body.score, "note": body.note.strip()}
+    await set_value(db, tts_compare.SETTING, state)
+    await db.commit()
+    return tts_compare.view(state)
+
+
+@router.post("/tts-compare/reveal")
+async def tts_compare_reveal(ctx: Auth, db: DbDep) -> dict[str, Any]:
+    state = await _tts_state(db)
+    state["revealed"] = True
+    await set_value(db, tts_compare.SETTING, state)
+    await audit.append(db, "voice.tts_compare.reveal", data={"device_id": ctx.device_id})
+    await db.commit()
+    return tts_compare.view(state)
 
 
 # ---------------------------------------------------------------- settings and key

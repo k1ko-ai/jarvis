@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat import context as ctx_builder
+from app.chat import language
 from app.chat.fallback import FallbackBroker
 from app.chat.tools import ToolContext, run_tool, tools_for
 from app.core.clock import now_iso
@@ -348,7 +349,7 @@ class ChatRunner:
             agent,
             workspace,
             owner.timezone,
-            self.spec.language,
+            language.reply_key(self.spec.language, flags.get("script")),
             conversation.summary,
             truncated,
             memory_block,

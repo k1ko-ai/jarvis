@@ -62,6 +62,12 @@ OpenAPI генерируется FastAPI автоматически (`/api/v1/op
 | PATCH | `/workspaces/{id}` |
 | POST | `/workspaces/{id}/archive` |
 | GET/POST | `/projects` (scoped) |
+
+UZ-1 (D-76): у пространства поле `client_chat` («Ответы клиентам», по умолчанию `false`). Там JARVIS
+говорит как помощник DREAMS с клиентом: блок инструкции «How to talk to a client» (коротко, по имени,
+1–2 вопроса, следующий шаг, честно «я помощник DREAMS», без гарантии визы и без комиссий вузов).
+Personal отметить нельзя: `PATCH {client_chat: true}` → `409 conflict`. Узбекский ответ — тем же письмом,
+что сообщение: латиница или кириллица (`flags.script` у сообщения владельца: `latn` | `cyrl`).
 | PATCH/DELETE | `/projects/{id}` |
 
 ## 5. Чат
@@ -171,6 +177,10 @@ Azure транзакция базы закрыта (урок F-10).
 | PUT / DELETE | `/voice/key?engine=azure\|elevenlabs` | `{value}` — ключ только записывается или удаляется (SecretStore `voice.azure.api_key`, `voice.elevenlabs.api_key`), `204`. OpenAI своего ключа не имеет: берётся ключ AI-провайдера OpenAI (D-30, C1). Аудит `secret.set` / `secret.delete` |
 | POST | `/voice/test?engine=azure\|openai\|elevenlabs` | 3V-2: для OpenAI и ElevenLabs — только 1 с тишины через распознавание, `voices: null`; `409 voice_not_configured`, если у сервиса нет ключа. Для Azure — проверка соединения: список голосов и 1 с тишины через распознавание, на одном (первом из выбранных) языке: с несколькими языками Azure на тишине отвечает 422 «No language was identified» (V-1). → `{ok, engine, voices?, step?, error?, latency_ms}`. Аудит `voice.test` {ok, step, engine} |
 | POST | `/voice/compare?language=ru\|uz\|en` | 3V-2: та же запись (сырой WAV, как в transcribe) уходит во все сервисы с ключом одновременно, без правки Claude. → `{language, duration_s, results[{engine, ok, text?, confidence?, error?, latency_ms}]}`. Расход — по каждому ответившему сервису. Аудит `voice.compare` {seconds, language, engines[{engine, ok, latency_ms}]} — без текста |
+| GET | `/voice/tts-compare` | UZ-1 «Сравнить голоса»: 8 выдуманных фраз латиницей и кириллицей, у каждой — номера голосов (`phrases[{phrase, script, text, voices[n]}]`), `marks`, `revealed`; имена голосов (`voices[{n, label, average}]`) — только после раскрытия |
+| POST | `/voice/tts-compare/play` | `{phrase, n}` — фраза голосом под номером → `audio/mpeg`, `Cache-Control: no-store`, на диск не пишется. Кириллицу каждый голос читает дважды: как написано и переведённой кодом в латиницу. Расход и лимит — как у озвучки; аудит `voice.speak` {chars, language} |
+| PUT | `/voice/tts-compare/mark` | `{phrase, script, n, score 1–5 \| null, note ≤ 300}` → то же, что GET |
+| POST | `/voice/tts-compare/reveal` | Показать, какой голос какой, и средние оценки → то же, что GET. Аудит `voice.tts_compare.reveal` |
 | POST | `/voice/compare/vote` | `{language, engine}` — отметка «лучше всех» для фразы сравнения → `{votes}`. Аудит `voice.compare.vote` |
 | DELETE | `/voice/compare/votes` | Сбросить отметки → `{votes}`. Аудит `voice.compare.reset` |
 | POST | `/voice/dictionary` | `{language, wrong, right}` (каждое до 50 символов) — пара, одобренная владельцем: в словарь правки и правильное слово в подсказки языка (если его там нет). Более новая пара с тем же `wrong` заменяет старую. → настройки голоса. Аудит `voice.dictionary` {language} — без слов |

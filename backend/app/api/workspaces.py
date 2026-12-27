@@ -27,6 +27,7 @@ class WorkspaceIn(BaseModel):
     language: Literal["ru", "en", "uz"] = "ru"
     currency: str = Field(default="UZS", pattern=r"^[A-Z]{3}$")
     contains_client_pii: bool = False
+    client_chat: bool = False  # UZ-1: «Ответы клиентам»
 
 
 class WorkspacePatch(BaseModel):
@@ -35,6 +36,7 @@ class WorkspacePatch(BaseModel):
     language: Literal["ru", "en", "uz"] | None = None
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     contains_client_pii: bool | None = None
+    client_chat: bool | None = None
 
 
 def out(ws: Workspace) -> dict[str, object]:
@@ -46,6 +48,7 @@ def out(ws: Workspace) -> dict[str, object]:
         "language": ws.language,
         "currency": ws.currency,
         "contains_client_pii": bool(ws.contains_client_pii),
+        "client_chat": bool(ws.client_chat),
         "archived": bool(ws.archived),
         "created_at": ws.created_at,
     }
@@ -78,6 +81,7 @@ async def create_workspace(body: WorkspaceIn, _ctx: Auth, db: DbDep) -> dict[str
         language=body.language,
         currency=body.currency,
         contains_client_pii=int(body.contains_client_pii),
+        client_chat=int(body.client_chat),
         archived=0,
         created_at=now_iso(),
     )
@@ -108,6 +112,10 @@ async def update_workspace(
             setattr(ws, key, changes[key])
     if "contains_client_pii" in changes:
         ws.contains_client_pii = int(changes["contains_client_pii"])
+    if "client_chat" in changes:
+        if ws.kind == "personal" and changes["client_chat"]:
+            raise ApiError(409, "conflict", "Personal cannot answer clients")
+        ws.client_chat = int(changes["client_chat"])
     await _flush_unique(db)
     if changes:
         await audit.append(db, "workspace.update", target=ws.id, data={"changes": changes})

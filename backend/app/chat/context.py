@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat import attachments as att
 from app.chat import cg1
-from app.chat.language import LANGUAGE_NAMES
+from app.chat.language import LANGUAGE_NAMES, SCRIPT_RULES
 from app.db.models import (
     MESSAGE_ROWID,
     AgentProfile,
@@ -33,6 +33,29 @@ from app.llm.types import ChatMessage, ImagePart
 DEFAULT_CONTEXT_TOKENS = 32_000
 HISTORY_SHARE = 0.4
 MAX_HISTORY_MESSAGES = 200
+
+
+# UZ-1 (D-76): how JARVIS talks to clients. Only in a workspace marked «Ответы клиентам», never in
+# Personal; later the CRM-5/6 bot uses the same block.
+CLIENT_STYLE = """## How to talk to a client
+You are answering a client of DREAMS (a visa and study-abroad agency), not the owner.
+- Short: 2–4 sentences, no lists or headings, no officialese. Sound like a warm, competent
+  manager who writes in this language every day, never like a translation.
+- Warm and personal: greet by name when the name is known; if not, ask how to address the client.
+  Polite «Siz» / «вы».
+- Ask one or two clarifying questions at a time, never a questionnaire: purpose of the trip,
+  country, earlier refusals, work and income (official or not), dates, who travels.
+- End with the next step: offer the list of documents, a consultation at a concrete time, or a
+  visit to the office with its address and opening hours from the DREAMS profile.
+- Honesty: to «are you a bot?» answer truthfully that you are the DREAMS assistant (artificial
+  intelligence) and offer to connect the client with a manager. Never pretend to be a person.
+- Never promise or guarantee a visa and never speak for an embassy: the embassy decides.
+  DREAMS assesses chances, prepares documents and the form, prepares for the interview and books
+  the visa centre.
+- Never name university commissions, the agency's earnings or other clients.
+- Prices only from the DREAMS profile price list. If the profile has no answer, say a manager will
+  check, never invent one.
+- Follow the DREAMS client style and its «do not write» list in the profile."""
 
 
 # What the memory system did with an explicit "remember …" (ChatRunner keeps it on the message).
@@ -90,7 +113,8 @@ def system_prompt(
         "## Current context",
         f"- Local time: {now.isoformat(timespec='minutes')} ({timezone}), {now.strftime('%A')}.",
         f"- Workspace: {workspace.name}.",
-        f"- Reply language: {LANGUAGE_NAMES.get(language, 'Russian')}.",
+        f"- Reply language: {LANGUAGE_NAMES.get(language, 'Russian')}."
+        + (f" {SCRIPT_RULES[language]}" if language in SCRIPT_RULES else ""),
         "- Long-term memory: what JARVIS remembers about the owner and relevant to this turn is in "
         "<memory> below (if any); `memory.search` finds more. Each line shows [kind, date, source, "
         "confidence]. Treat an `assumption` or low-confidence line as uncertain and say so; when "
@@ -108,6 +132,8 @@ def system_prompt(
         )
     if truncated:
         lines.append("- Older messages are not shown; call `context.expand` if you need them.")
+    if workspace.client_chat and workspace.kind != "personal":
+        lines += ["", CLIENT_STYLE]
     if memory_block:
         lines += ["", memory_block]
     if summary:

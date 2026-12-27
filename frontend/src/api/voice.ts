@@ -135,3 +135,25 @@ export async function previewVoice(language: VoiceLanguage, voice: string): Prom
   });
   return response.blob();
 }
+
+/** UZ-1 «Сравнить голоса»: phrases with numbered voices; which voice is which only after the reveal. */
+export interface TtsPhrase { phrase: number; script: "latn" | "cyrl"; text: string; voices: number[] }
+export interface TtsMark { score: number | null; note: string }
+export interface TtsCompare {
+  phrases: TtsPhrase[];
+  marks: Record<string, TtsMark>;
+  revealed: boolean;
+  voices?: { n: number; label: string; average: number | null }[];
+}
+export const ttsMarkKey = (p: TtsPhrase, n: number) => `${p.phrase}-${p.script}:${n}`;
+export const getTtsCompare = () => api<TtsCompare>("/voice/tts-compare");
+export const markTts = (p: TtsPhrase, n: number, mark: TtsMark) =>
+  api<TtsCompare>("/voice/tts-compare/mark", { method: "PUT", body: { phrase: p.phrase, script: p.script, n, ...mark } });
+export const revealTts = () => api<TtsCompare>("/voice/tts-compare/reveal", { method: "POST" });
+export async function playTts(phrase: number, n: number): Promise<Blob> {
+  const response = await raw("/voice/tts-compare/play", {
+    method: "POST", body: JSON.stringify({ phrase, n }),
+    headers: { Accept: "audio/mpeg", "Content-Type": "application/json" },
+  });
+  return response.blob();
+}

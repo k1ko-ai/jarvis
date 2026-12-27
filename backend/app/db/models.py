@@ -65,6 +65,7 @@ class Workspace(Base):
     contains_client_pii: Mapped[int]
     archived: Mapped[int]
     created_at: Mapped[str]
+    client_chat: Mapped[int] = mapped_column(default=0)  # UZ-1: replies here go to clients
 
 
 class Project(Base):
