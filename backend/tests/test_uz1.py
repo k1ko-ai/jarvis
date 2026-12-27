@@ -550,3 +550,86 @@ def test_the_migration_gives_the_role_client_opus(tmp_path: Path) -> None:
     with sqlite3.connect(db) as connection:
         assert connection.execute("SELECT count(*) FROM model_roles WHERE role = 'client'").fetchone() == (0,)
         assert connection.execute("SELECT count(*) FROM model_roles").fetchone() == (10,)
+
+
+# -------------------------------------------------------- a later reply: no greeting, no repeats (D-83)
+
+FIRST = (
+    "Ассалому алайкум! Биз ҳужжатлар ва анкетани тайёрлаймиз. Сафардан мақсадингиз нима? "
+    "Эртага 11:00 ёки 16:00 да маслаҳатга келасизми?"
+)
+ROBOT = (
+    "Ассалому алайкум! Исмингиз нима? Сафардан мақсадингиз нима? "
+    "Эртага 11:00 ёки 16:00 да маслаҳатга келасизми?"
+)
+LATER = (
+    "Канадада ўқиш учун ҳам ёрдам берамиз: университет танлаймиз ва ҳужжатларни тайёрлаймиз. "
+    "Қачон келсангиз бўлади?"
+)
+NEXT = "Ўқиш учун Канадага бормоқчиман, нархи қанча?"
+
+
+def _two_messages(app_client: TestClient, me: Device) -> tuple[dict[str, Any], dict[str, Any]]:
+    setup_chat(app_client, me, with_backup=False)
+    workspace = _client_workspace(app_client, me)
+    conversation = new_conversation(app_client, me, workspace)
+    replies = []
+    for text in (QUESTION, NEXT):
+        posted = send(app_client, me, workspace, conversation, text).json()
+        replies.append(wait_reply(app_client, me, workspace, conversation, posted["assistant_message_id"]))
+    return replies[0], replies[1]
+
+
+def test_the_second_reply_neither_greets_nor_repeats_the_time(
+    app_client: TestClient, me: Device, factory: ScriptedFactory
+) -> None:
+    factory.scripts["primary"] = [FakeTurn(text=FIRST), FakeTurn(text=ROBOT), FakeTurn(text=LATER)]
+    first, second = _two_messages(app_client, me)
+    assert first["content"] == FIRST
+    assert second["content"] == LATER
+    assert "ассалому" not in second["content"].lower() and "11:00 ёки 16:00" not in second["content"]
+    requests = factory.requests("primary")
+    assert "This is the first reply in this conversation" in requests[0].system
+    assert "This is not the first reply" in requests[1].system
+    assert "Do not greet" in requests[2].system and "Do not repeat" in requests[2].system
+    assert second["used"]["client_check"]["rejected"] == ["greeting", "repeat"]
+
+
+def test_a_second_robot_reply_loses_the_greeting_and_the_repeats(
+    app_client: TestClient, me: Device, factory: ScriptedFactory
+) -> None:
+    factory.scripts["primary"] = [FakeTurn(text=FIRST), FakeTurn(text=ROBOT), FakeTurn(text=ROBOT)]
+    _, second = _two_messages(app_client, me)
+    assert second["content"] == "Исмингиз нима?"
+    assert second["used"]["client_check"]["trimmed"] is True
+
+
+@pytest.mark.parametrize(
+    ("reply", "found"),
+    [
+        (ROBOT, ["greeting", "repeat"]),
+        ("Ассалому алайкум! Канадада ўқиш ҳам бор.", ["greeting", "repeat"]),
+        ("Салом. Канадада ўқиш ҳам бор.", ["greeting"]),
+        ("Сафардан мақсадингиз нима?", ["repeat"]),  # the same question word for word
+        ("Индинга 11:00 ёки 16:00 қулайми?", ["repeat"]),  # the same times again
+        ("Индинга 10:00 ёки 15:00 қулайми?", []),  # other times are fine
+        (LATER, []),
+    ],
+)
+def test_what_the_later_reply_check_finds(reply: str, found: list[str]) -> None:
+    lang, script = language.detect(NEXT), language.script(NEXT)
+    assert client_reply.problems(reply, NEXT, lang, script, FIRST) == found
+    assert client_reply.problems(reply, NEXT, lang, script, None) == []  # a first reply may greet
+
+
+def test_personal_keeps_its_own_style_in_later_replies(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    factory.scripts["primary"] = [FakeTurn(text="Салом! 11:00 да."), FakeTurn(text="Салом! 11:00 да.")]
+    setup_chat(app_client, me, with_backup=False)
+    conversation = new_conversation(app_client, me, ws_id)
+    for text in ("Салом", "Яна салом"):
+        posted = send(app_client, me, ws_id, conversation, text).json()
+        reply = wait_reply(app_client, me, ws_id, conversation, posted["assistant_message_id"])
+    assert reply["content"] == "Салом! 11:00 да."  # the owner's chat is not checked
+    assert "This is not the first reply" not in factory.requests("primary")[-1].system

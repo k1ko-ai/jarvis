@@ -358,6 +358,9 @@ class ChatRunner:
         past, truncated, _total = await ctx_builder.history(session, conversation, user_message.id, window)
         turn_text = user_message.content + ("\n\n" + "\n\n".join(blocks) if blocks else "")
         messages: list[ChatMessage] = [*past, ChatMessage.user(turn_text, tuple(images))]
+        # the last reply in this conversation: a reply to a client must not greet or repeat it (D-83)
+        previous = next((m.content for m in reversed(past) if m.role == "assistant" and m.content), None)
+        first_reply = previous is None and not conversation.summary
         system = ctx_builder.system_prompt(
             agent,
             workspace,
@@ -368,6 +371,7 @@ class ChatRunner:
             memory_block,
             rules,
             profile_block,
+            first_reply=first_reply,
         )
         tools = tools_for(json.loads(agent.allowed_tools_json), agent.max_level)
         tool_ctx = ToolContext(
@@ -394,7 +398,10 @@ class ChatRunner:
             round_text, calls = await self._call_with_fallback(request, workspace)
             if not calls:
                 if self.client:
-                    await self._client_reply(round_text, request, workspace, user_message.content, flags)
+                    later = None if first_reply else previous or ""
+                    await self._client_reply(
+                        round_text, request, workspace, user_message.content, flags, later
+                    )
                 return
             if self.client:
                 await self._show(round_text)
@@ -605,11 +612,19 @@ class ChatRunner:
             await self.emit({"type": "chat.delta", "text": text})
 
     async def _client_reply(
-        self, text: str, request: ChatRequest, workspace: Workspace, client_text: str, flags: dict[str, Any]
+        self,
+        text: str,
+        request: ChatRequest,
+        workspace: Workspace,
+        client_text: str,
+        flags: dict[str, Any],
+        previous: str | None = None,
     ) -> None:
-        """D-82: a reply to a client that brings up the embassy unasked or leaves the client's script is
-        written once more; the embassy sentences of a second such reply are taken out."""
-        found = client_reply.problems(text, client_text, self.spec.language, flags.get("script"))
+        """D-82, D-83: a reply to a client that brings up the embassy unasked, leaves the client's script,
+        or (a later reply) greets again or repeats the previous reply is written once more; what a second
+        such reply still has of the embassy, the greeting or the repeats is taken out."""
+        lang, script = self.spec.language, flags.get("script")
+        found = client_reply.problems(text, client_text, lang, script, previous)
         if found and not self.truncated:
             self.client_check = {"rejected": found}
             log.info("client_reply_rejected", run_id=self.spec.run_id, problems=found)
@@ -624,8 +639,12 @@ class ChatRunner:
             again, calls = await self._call_with_fallback(retry, workspace)
             if again.strip() and not calls:
                 text = again
-            if "embassy" in client_reply.problems(text, client_text, self.spec.language, flags.get("script")):
+            still = client_reply.problems(text, client_text, lang, script, previous)
+            if "embassy" in still:
                 text = client_reply.without_unasked(text)
+                self.client_check["trimmed"] = True
+            if previous is not None and ("greeting" in still or "repeat" in still):
+                text = client_reply.without_repeats(text, previous)
                 self.client_check["trimmed"] = True
         await self._show(text)
 
