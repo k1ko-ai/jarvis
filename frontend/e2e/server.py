@@ -9,6 +9,7 @@ Usage: python e2e/server.py <port> <data_dir>
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import shutil
@@ -130,6 +131,9 @@ async def fake_cbu(currency: str, day: str) -> Rate:
     return Rate(Decimal("13278.254") if currency == "EUR" else Decimal("12071.14"), day)
 
 
+LAUNCH_CODES = 14
+
+
 def main() -> None:
     port = int(sys.argv[1])
     data_dir = Path(sys.argv[2]).resolve()
@@ -159,9 +163,24 @@ def main() -> None:
     async def lifespan(asgi_app):  # type: ignore[no-untyped-def]
         async with original(asgi_app) as state:
             asgi_app.state.runtime.crm_rate_fetcher = fake_cbu  # CRM-1: no network
-            codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(13)]
-            (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
-            yield state
+
+            def write_codes() -> None:
+                codes = [asgi_app.state.runtime.launch_codes.issue() for _ in range(LAUNCH_CODES)]
+                (data_dir / "launch-codes.txt").write_text("\n".join(codes), encoding="utf-8")
+
+            async def refresh_codes() -> None:
+                # The iPhone run can outlast the 1-hour codes (CRM-2 re-check, 2026-12-27): a fresh set
+                # every 20 minutes; a spec reads the file when it pairs, and every code is single-use.
+                while True:
+                    await asyncio.sleep(20 * 60)
+                    write_codes()
+
+            write_codes()
+            refresher = asyncio.create_task(refresh_codes())
+            try:
+                yield state
+            finally:
+                refresher.cancel()
 
     app.router.lifespan_context = lifespan
     uvicorn.run(app, host="127.0.0.1", port=port, log_config=None, log_level="warning")

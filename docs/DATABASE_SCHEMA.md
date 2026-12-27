@@ -97,7 +97,8 @@ CREATE TABLE workspaces (
   currency TEXT NOT NULL DEFAULT 'UZS',
   contains_client_pii INTEGER NOT NULL DEFAULT 0,   -- CG-1: защитные меры; не разрешение на обработку
   archived INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  client_chat INTEGER NOT NULL DEFAULT 0 CHECK (client_chat IN (0, 1))  -- [UZ-1, 0009_uz1] «Ответы клиентам»
 );
 
 CREATE TABLE projects (

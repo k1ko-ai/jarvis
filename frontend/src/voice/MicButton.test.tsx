@@ -9,7 +9,7 @@ import { MicButton } from "./MicButton";
 import { MicrophoneError, type Recorder } from "./recorder";
 import type { VoiceBlock } from "./useVoice";
 
-const WORKSPACE = { id: "W1", name: "Personal", kind: "personal", color: "#000", language: "ru", currency: "UZS", contains_client_pii: false, archived: false, created_at: "" };
+const WORKSPACE = { id: "W1", name: "Personal", kind: "personal", color: "#000", language: "ru", currency: "UZS", contains_client_pii: false, client_chat: false, archived: false, created_at: "" };
 
 function respond(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

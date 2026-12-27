@@ -432,13 +432,18 @@ async def post_message(
         content, masked = result.text, result.masked
         if masked:
             warnings.append("cg1_masked")
-    previous = await db.scalar(
-        select(Message.language)
-        .where(Message.conversation_id == conversation.id, Message.role == "user")
-        .order_by(MESSAGE_ROWID.desc())
-        .limit(1)
-    )
+    last = (
+        await db.execute(
+            select(Message.language, Message.used_json)
+            .where(Message.conversation_id == conversation.id, Message.role == "user")
+            .order_by(MESSAGE_ROWID.desc())
+            .limit(1)
+        )
+    ).first()
+    previous = last.language if last else None
+    previous_script = json.loads(last.used_json or "{}").get("script") if last else None
     lang = language.detect(content, previous=previous, default=workspace.language)
+    script = language.script(content, previous=previous_script)
 
     run_id = new_id()
     user_message = Message(
@@ -455,7 +460,7 @@ async def post_message(
         )
         if uploads
         else None,
-        used_json=json.dumps({"cg1_enforced": enforce, "cg1_masked": masked}),
+        used_json=json.dumps({"cg1_enforced": enforce, "cg1_masked": masked, "script": script}),
         run_id=run_id,
         created_at=now_iso(),
     )

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 
+from app.voice.translit import has_cyrillic, to_latin
+
 MAX_CHARS = 1500
 MORE = {
     "ru": "Подробности на экране.",
@@ -35,6 +37,9 @@ def _is_table_line(line: str) -> bool:
 
 
 def for_speech(markdown: str, language: str = "ru", limit: int = MAX_CHARS) -> str:
+    # UZ-1: Uzbek voices read Latin only; a reply in Uzbek Cyrillic is read from its Latin form.
+    if language == "uz" and has_cyrillic(markdown):
+        markdown = to_latin(markdown)
     text = _CODE_BLOCK.sub(" ", markdown)
     text = "\n".join(line for line in text.splitlines() if not _is_table_line(line))
     text = _IMAGE.sub(" ", text)

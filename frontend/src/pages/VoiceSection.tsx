@@ -11,6 +11,7 @@ import {
   type KeyEngine, type VoiceEngine, type VoiceLanguage, type VoiceSettings, type VoiceTestResult,
 } from "../api/voice";
 import { VoiceCompare } from "./VoiceCompare";
+import { VoiceTtsCompare } from "./VoiceTtsCompare";
 import { ApiError } from "../api/client";
 import { MoneyInput } from "../components/MoneyInput";
 import { useErrorText, useToast } from "../components/Toasts";
@@ -245,6 +246,7 @@ export function VoiceSection() {
       </section>
 
       <VoiceCompare settings={data} onChanged={refresh} />
+      <VoiceTtsCompare />
 
       <p className="small muted" data-testid="voice-usage">
         {t("voice.usage", {
