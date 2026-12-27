@@ -29,7 +29,7 @@ log = structlog.get_logger("jarvis.providers")
 PROVIDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 ROLES = (
     "main", "reasoning", "coding", "research", "fast",
-    "summarization", "voice_stt", "voice_tts", "embedding", "vision",
+    "summarization", "voice_stt", "voice_tts", "embedding", "vision", "client",
 )  # fmt: skip
 
 

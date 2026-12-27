@@ -256,7 +256,7 @@ test("every model role can be assigned from the roles table", async () => {
   await openAi();
   const rows = page.locator("table.roles tbody tr");
   const count = await rows.count();
-  expect(count).toBe(10);
+  expect(count).toBe(11); // with «Ответы клиентам» (role client, UZ-1 D-79)
   for (let i = 0; i < count; i++) {
     const row = rows.nth(i);
     const provider = row.locator("select").nth(0);

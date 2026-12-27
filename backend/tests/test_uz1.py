@@ -14,10 +14,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.chat import language
+from app.chat import client_reply, language
+from app.llm.fake import FakeTurn
 from app.main import create_app
 from app.platform.secrets import MemorySecretStore
-from tests.chat_helpers import ScriptedFactory, new_conversation, send, setup_chat, wait_reply
+from tests.chat_helpers import ScriptedFactory, new_conversation, send, set_role, setup_chat, wait_reply
 from tests.conftest import Device, FakeClock, make_settings, pair_device
 
 
@@ -136,7 +137,11 @@ def test_client_style_only_in_a_workspace_marked_for_clients(
     assert "How to talk to a client" not in seen[plain]
     style = seen[clients]
     assert "How to talk to a client" in style
-    assert "Never promise or guarantee a visa" in style
+    assert "Never promise a visa" in style
+    assert "Do not bring up the embassy, a refusal or a guarantee yourself" in style
+    assert "two concrete consultation times" in style
+    assert "never speak for an embassy: the embassy decides" not in style  # the old unconditional rule
+    assert "first what DREAMS guarantees" in style
     assert "DREAMS assistant (artificial" in style and "Never pretend to be a person" in style
     assert "Never name university commissions" in style
 
@@ -407,3 +412,141 @@ def test_a_cyrillic_reply_is_spoken_in_latin(
     assert spoken.status_code == 200, spoken.text
     text, lang, voice = next(args for name, args in speech.speech.calls if name == "speak")
     assert (text, lang, voice) == ("Assalomu alaykum! Qaysi davlatga?", "uz", "uz-UZ-SardorNeural")
+
+
+# -------------------------------------------------------- part 2: the role client, the reply check (D-82)
+
+BAD = (
+    "Визани ваъда қила олмаймиз, қарорни элчихона чиқаради. "
+    "Биз ҳужжатлар ва анкетани тайёрлаймиз. Сафардан мақсадингиз нима?"
+)
+GOOD = (
+    "Биз ҳужжатлар ва анкетани тайёрлаймиз, суҳбатга ҳам тайёрлаймиз. Сафардан мақсадингиз нима? "
+    "Эртага 11:00 ёки 15:00 да маслаҳатга келасизми?"
+)
+QUESTION = "Канадага виза олса бўладими?"
+
+
+def _client_chat(app_client: TestClient, me: Device, text: str) -> tuple[str, dict[str, Any]]:
+    setup_chat(app_client, me, with_backup=False)
+    workspace = _client_workspace(app_client, me)
+    conversation = new_conversation(app_client, me, workspace)
+    posted = send(app_client, me, workspace, conversation, text).json()
+    return workspace, wait_reply(app_client, me, workspace, conversation, posted["assistant_message_id"])
+
+
+def test_the_owners_question_gets_no_embassy_and_no_promise(
+    app_client: TestClient, me: Device, factory: ScriptedFactory
+) -> None:
+    factory.scripts["primary"] = [FakeTurn(text=BAD), FakeTurn(text=GOOD)]
+    _, reply = _client_chat(app_client, me, QUESTION)
+    assert reply["status"] == "done"
+    assert "элчихона" not in reply["content"].lower() and "ваъда" not in reply["content"].lower()
+    assert reply["content"] == GOOD
+    second = factory.requests("primary")[-1].system
+    assert "Your previous draft was rejected" in second and "did not ask about them" in second
+    assert len(factory.requests("primary")) == 2
+
+
+def test_a_second_such_reply_loses_its_embassy_sentences(
+    app_client: TestClient, me: Device, factory: ScriptedFactory
+) -> None:
+    factory.scripts["primary"] = [FakeTurn(text=BAD), FakeTurn(text=BAD)]
+    _, reply = _client_chat(app_client, me, QUESTION)
+    text = reply["content"].lower()
+    assert "элчихона" not in text and "ваъда" not in text
+    assert reply["content"] == "Биз ҳужжатлар ва анкетани тайёрлаймиз. Сафардан мақсадингиз нима?"
+
+
+def test_asked_about_a_guarantee_the_embassy_may_be_named(
+    app_client: TestClient, me: Device, factory: ScriptedFactory
+) -> None:
+    honest = "Биз ҳужжатлар тўғри ва ўз вақтида тайёр бўлишини кафолатлаймиз. Қарорни элчихона қабул қилади."
+    factory.scripts["primary"] = [FakeTurn(text=honest)]
+    _, reply = _client_chat(app_client, me, "Визага кафолат берасизларми?")
+    assert reply["content"] == honest
+    assert len(factory.requests("primary")) == 1
+
+
+def test_a_reply_in_the_other_script_is_written_again(
+    app_client: TestClient, me: Device, factory: ScriptedFactory
+) -> None:
+    latin = "Biz hujjatlar va anketani tayyorlaymiz. Safardan maqsadingiz nima? Ertaga 11:00 yoki 15:00?"
+    factory.scripts["primary"] = [FakeTurn(text=latin), FakeTurn(text=GOOD)]
+    _, reply = _client_chat(app_client, me, QUESTION)
+    assert reply["content"] == GOOD
+    assert "client's script" in factory.requests("primary")[-1].system
+
+
+def test_clients_are_answered_by_the_role_client_and_personal_by_main(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    setup_chat(app_client, me, with_backup=False)
+    set_role(app_client, me, "client", provider_id="primary", model="primary-large", fallback_policy="never")
+    workspace = _client_workspace(app_client, me)
+    for space, model, role in ((workspace, "primary-large", "client"), (ws_id, "primary-small", "main")):
+        conversation = new_conversation(app_client, me, space)
+        posted = send(app_client, me, space, conversation, QUESTION).json()
+        reply = wait_reply(app_client, me, space, conversation, posted["assistant_message_id"])
+        assert factory.requests("primary")[-1].model == model
+        assert reply["used"]["role"] == role
+
+
+def test_without_a_client_model_clients_are_not_answered_by_main(
+    app_client: TestClient, me: Device, factory: ScriptedFactory
+) -> None:
+    setup_chat(app_client, me, with_backup=False)
+    set_role(app_client, me, "client", provider_id=None, model=None)
+    workspace = _client_workspace(app_client, me)
+    conversation = new_conversation(app_client, me, workspace)
+    response = send(app_client, me, workspace, conversation, QUESTION)
+    assert response.status_code == 409 and response.json()["error"]["code"] == "provider_not_configured"
+    assert "'client'" in response.json()["error"]["message"]
+    assert factory.requests("primary") == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "client", "found"),
+    [
+        (BAD, QUESTION, ["embassy"]),
+        ("Afsuski, viza kafolatini bera olmaymiz.", "Kanadaga viza olsa boʻladimi?", ["embassy"]),
+        ("Мы не можем обещать визу: решает посольство.", "Можно получить визу в Канаду?", ["embassy"]),
+        (GOOD, QUESTION, []),
+        ("Qarorni elchixona qabul qiladi.", "Kafolat berasizlarmi?", []),
+        ("Qarorni elchixona qabul qiladi.", "Oldin rad etishgan edi", []),
+        ("Biz hujjatlarni tayyorlaymiz. Maqsadingiz nima?", QUESTION, ["script"]),
+    ],
+)
+def test_what_the_reply_check_finds(reply: str, client: str, found: list[str]) -> None:
+    lang, script = language.detect(client), language.script(client)
+    assert client_reply.problems(reply, client, lang, script) == found
+
+
+def test_the_migration_gives_the_role_client_opus(tmp_path: Path) -> None:
+    import sqlite3
+
+    from app.db.engine import downgrade_database, upgrade_database
+
+    db = tmp_path / "jarvis.db"
+    upgrade_database(db, "0009_uz1")
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            "INSERT INTO providers (id, kind, display_name, secret_ref, enabled, is_default, created_at, "
+            "updated_at) VALUES ('claude', 'anthropic', 'Claude', 'provider.claude', 1, 0, 'now', 'now')"
+        )
+    upgrade_database(db)
+    with sqlite3.connect(db) as connection:
+        row = connection.execute(
+            "SELECT provider_id, model, fallback_provider_id, fallback_policy FROM model_roles "
+            "WHERE role = 'client'"
+        ).fetchone()
+        assert row == ("claude", "claude-opus-5-5", None, "never")
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert (
+            "REFERENCES model_roles(role)"
+            in connection.execute("SELECT sql FROM sqlite_master WHERE name = 'agent_profiles'").fetchone()[0]
+        )
+    downgrade_database(db, "0009_uz1")
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("SELECT count(*) FROM model_roles WHERE role = 'client'").fetchone() == (0,)
+        assert connection.execute("SELECT count(*) FROM model_roles").fetchone() == (10,)

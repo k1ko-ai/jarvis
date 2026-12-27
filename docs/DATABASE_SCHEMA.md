@@ -197,7 +197,7 @@ CREATE UNIQUE INDEX ux_providers_default ON providers(is_default) WHERE is_defau
 
 -- [P2] Все 10 ролей создаются миграцией; provider_id/model = NULL, пока владелец не назначит (D-10)
 CREATE TABLE model_roles (
-  role TEXT PRIMARY KEY CHECK (role IN ('main','reasoning','coding','research','fast','summarization','voice_stt','voice_tts','embedding','vision')),
+  role TEXT PRIMARY KEY CHECK (role IN ('main','reasoning','coding','research','fast','summarization','voice_stt','voice_tts','embedding','vision','client')),  -- client: [UZ-1, 0010_uz1_client] D-79
   provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
   model TEXT,
   params_json TEXT CHECK (params_json IS NULL OR json_valid(params_json)),
@@ -729,5 +729,6 @@ CREATE TABLE risks (
 - `workspaces`: одна запись `Personal` (kind=personal). Компании (DREAMS DESTINATIONS LLC, GO FOR VISA) создаёт владелец в мастере настройки — в код не зашиваются.
 - `agent_profiles` (Phase 2): 11 профилей из MASTER_ARCHITECTURE §5.1 с базовыми инструкциями (`available_from_phase` определяет, когда профиль появляется в UI; в Phase 2 доступен только `personal_assistant`).
 - `model_roles` (Phase 2): 10 ролей без провайдера и модели, с политиками fallback по умолчанию. Провайдеры не сидируются: их добавляет владелец.
+- `model_roles` (UZ-1, 0010_uz1_client): роль `client` — Claude Opus 5.5 первого включённого поставщика Anthropic (если он есть), без запасной модели, политика `never` (D-79, D-82).
 - `settings`: значения по умолчанию из конфига.
 - Никаких демо-KPI, демо-задач, демо-памяти.

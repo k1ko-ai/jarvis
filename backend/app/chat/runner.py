@@ -26,8 +26,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.chat import client_reply, language
 from app.chat import context as ctx_builder
-from app.chat import language
 from app.chat.fallback import FallbackBroker
 from app.chat.tools import ToolContext, run_tool, tools_for
 from app.core.clock import now_iso
@@ -131,9 +131,11 @@ async def resolve_target(
     conversation: Conversation,
     agent: AgentProfile,
     images: bool,
+    client: bool = False,
 ) -> Target:
-    """Conversation override → agent's role (``vision`` when the turn has images)."""
-    role_name = "vision" if images else agent.model_role
+    """Conversation override → agent's role (``vision`` when the turn has images; ``client`` in a
+    workspace marked «Ответы клиентам», D-79: never silently the owner's main model)."""
+    role_name = "vision" if images else "client" if client else agent.model_role
     role = await _role(session, role_name)
     params = json.loads(role.params_json) if role.params_json else {}
     provider_id, model = role.provider_id, role.model
@@ -212,6 +214,9 @@ class ChatRunner:
         self._round_text: list[str] = []
         self._agent_id: str | None = None
         self.truncated = False  # the last model call stopped at max_tokens
+        # «Ответы клиентам» (D-82): the reply is held back and checked before the client sees it
+        self.client = False
+        self.client_check: dict[str, Any] | None = None
 
     async def emit(self, event: dict[str, Any]) -> None:
         await self.hub.broadcast(
@@ -227,6 +232,8 @@ class ChatRunner:
             await self._run()
         except asyncio.CancelledError:
             status = "cancelled"
+            if self.client and not self.text:
+                self.text.extend(self._round_text)  # a stopped reply keeps its part, as elsewhere
         except RunFailed as exc:
             status, error = "error", {"code": exc.code, "message": exc.message}
         except ApiError as exc:
@@ -300,6 +307,8 @@ class ChatRunner:
         }
         if self.memory_candidates is not None:
             used["memory_candidates"] = self.memory_candidates
+        if self.client_check is not None:
+            used["client_check"] = self.client_check
         if self.target.fallback_from:
             used["fallback"] = {"from": self.target.fallback_from, "mode": self.target.fallback_mode}
         return used
@@ -319,10 +328,14 @@ class ChatRunner:
         self._agent_id = agent.id
         owner = await get_user(session)
 
-        target = await resolve_target(session, self.registry, conversation, agent, self.spec.has_images)
+        client = ctx_builder.client_mode(workspace)
+        target = await resolve_target(
+            session, self.registry, conversation, agent, self.spec.has_images, client
+        )
         await check_workspace_allows(session, workspace, target.provider)
         await self._check_budget(target)
         self.target = target
+        self.client = client
 
         uploads = []
         if user_message.attachments_json:
@@ -380,7 +393,11 @@ class ChatRunner:
             )
             round_text, calls = await self._call_with_fallback(request, workspace)
             if not calls:
+                if self.client:
+                    await self._client_reply(round_text, request, workspace, user_message.content, flags)
                 return
+            if self.client:
+                await self._show(round_text)
             messages.append(ChatMessage.assistant(round_text, tuple(calls)))
             for call in calls:
                 await self.emit({"type": "chat.tool", "tool": call.name, "status": "running", "summary": ""})
@@ -582,6 +599,36 @@ class ChatRunner:
                 }
             )
 
+    async def _show(self, text: str) -> None:
+        if text:
+            self.text.append(text)
+            await self.emit({"type": "chat.delta", "text": text})
+
+    async def _client_reply(
+        self, text: str, request: ChatRequest, workspace: Workspace, client_text: str, flags: dict[str, Any]
+    ) -> None:
+        """D-82: a reply to a client that brings up the embassy unasked or leaves the client's script is
+        written once more; the embassy sentences of a second such reply are taken out."""
+        found = client_reply.problems(text, client_text, self.spec.language, flags.get("script"))
+        if found and not self.truncated:
+            self.client_check = {"rejected": found}
+            log.info("client_reply_rejected", run_id=self.spec.run_id, problems=found)
+            retry = ChatRequest(
+                model=self.target.model if self.target else request.model,
+                messages=request.messages,
+                system=f"{request.system}\n\n{client_reply.retry_note(found)}",
+                tools=request.tools,
+                max_tokens=request.max_tokens,
+                temperature=request.temperature,
+            )
+            again, calls = await self._call_with_fallback(retry, workspace)
+            if again.strip() and not calls:
+                text = again
+            if "embassy" in client_reply.problems(text, client_text, self.spec.language, flags.get("script")):
+                text = client_reply.without_unasked(text)
+                self.client_check["trimmed"] = True
+        await self._show(text)
+
     async def _call_with_fallback(
         self, request: ChatRequest, workspace: Workspace
     ) -> tuple[str, list[ToolCall]]:
@@ -623,8 +670,9 @@ class ChatRunner:
             async for chunk in adapter.stream(request):
                 if chunk.kind == "text" and chunk.text:
                     self._round_text.append(chunk.text)
-                    self.text.append(chunk.text)
-                    await self.emit({"type": "chat.delta", "text": chunk.text})
+                    if not self.client:  # a reply to a client is shown after its check (D-82)
+                        self.text.append(chunk.text)
+                        await self.emit({"type": "chat.delta", "text": chunk.text})
                 elif chunk.kind == "tool_call" and chunk.tool_call is not None:
                     calls.append(chunk.tool_call)
                 elif chunk.kind == "done":

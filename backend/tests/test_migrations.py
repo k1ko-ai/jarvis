@@ -106,8 +106,9 @@ def test_phase2_tables_roles_and_task_link(tmp_path: Path) -> None:
         "voice_tts": "ask",
         "embedding": "never",
         "vision": "ask",
+        "client": "never",  # 0010 (D-79): Opus 5.5 or nothing, never another model
     }
-    assert unassigned == (10,)
+    assert unassigned == (11,)  # no providers yet: the client role has no model either
 
 
 def test_phase2_downgrade_keeps_phase1_data(tmp_path: Path) -> None:
