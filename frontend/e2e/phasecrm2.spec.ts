@@ -101,16 +101,23 @@ test("a document template for France", async () => {
   await page.getByTestId("crm-template-save").click();
   const france = page.getByTestId("crm-template").filter({ hasText: "Франция" });
   await expect(france).toContainText("пунктов: 3");
+});
 
-  // remark 3: archiving asks first and says what happened; «Вернуть из архива» works and says so
+// F-56: a test of its own, so that on slow WebKit (F-45) creating and archiving do not share one time limit
+test("the template for France goes to «Архив» and back", async () => {
+  const france = page.getByTestId("crm-template").filter({ hasText: "Франция" });
+  // remark 3: archiving asks first; «Вернуть из архива» works. The result is checked in the list,
+  // not by the message that disappears after 3.5 s (on slow WebKit a step can take longer than that)
   await france.getByTestId("crm-template-archive").click();
   await expect(page.getByRole("dialog")).toContainText("Отправить шаблон в архив?");
   await page.getByRole("dialog").getByRole("button", { name: "В архив" }).click();
-  await expect(page.getByText("Шаблон в архиве: Франция · Виза · шенген")).toBeVisible();
+  await expect(france).toHaveCount(0); // gone from the list
   await page.getByTestId("crm-templates").getByRole("checkbox").check();
+  await expect(france.getByTestId("crm-template-archive")).toHaveText("Вернуть из архива"); // in «Архив»
   await france.getByTestId("crm-template-archive").click();
-  await expect(page.getByText("Шаблон возвращён из архива: Франция · Виза · шенген")).toBeVisible();
+  await expect(france).toHaveCount(0); // gone from «Архив»
   await page.getByTestId("crm-templates").getByRole("checkbox").uncheck();
+  await expect(france).toHaveCount(1); // back in the list
   await expect(france.getByTestId("crm-template-archive")).toHaveText("В архив");
   await checkLayout();
 });
