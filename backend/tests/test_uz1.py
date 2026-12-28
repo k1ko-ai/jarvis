@@ -61,6 +61,7 @@ def ws_id(app_client: TestClient, me: Device) -> str:
         ("Здравствуйте, нужна виза", "ru", "cyrl"),
         ("Сколько стоит виза в США?", "ru", "cyrl"),
         ("Kanadaga oʻqishga ketmoqchiman", "uz", "latn"),
+        ("Kanadaga viza necha pul?", "uz", "latn"),  # D-84: the owner's price question
         ("Hello, I need a visa", "en", "latn"),
     ],
 )
@@ -144,6 +145,8 @@ def test_client_style_only_in_a_workspace_marked_for_clients(
     assert "first what DREAMS guarantees" in style
     assert "DREAMS assistant (artificial" in style and "Never pretend to be a person" in style
     assert "Never name university commissions" in style
+    assert "Never name a price, sum, currency, discount or payment terms" in style  # D-84
+    assert "Prices only from the DREAMS profile price list" not in style
 
 
 def test_personal_cannot_be_marked_for_clients(app_client: TestClient, me: Device, ws_id: str) -> None:
@@ -633,3 +636,92 @@ def test_personal_keeps_its_own_style_in_later_replies(
         reply = wait_reply(app_client, me, ws_id, conversation, posted["assistant_message_id"])
     assert reply["content"] == "Салом! 11:00 да."  # the owner's chat is not checked
     assert "This is not the first reply" not in factory.requests("primary")[-1].system
+
+
+# -------------------------------------------------------- no price in a reply to a client (D-84)
+
+PRICED = "Канада визаси 1 500 000 сўм туради. Сафардан мақсадингиз нима?"
+NO_PRICE_REPLY = (
+    "Хизматларимиз нархини офисдаги маслаҳатда мутахассис менежерларимиз айтиб беришади. "
+    "Эртага 11:00 ёки 15:00 да келасизми?"
+)
+
+
+@pytest.mark.parametrize(
+    ("reply", "found"),
+    [
+        (PRICED, ["price"]),
+        ("Narxi 500 $ dan boshlanadi.", ["price"]),
+        ("Xizmat 300 dollor turadi.", ["price"]),
+        ("Konsultatsiya 200 ming so‘m.", ["price"]),
+        ("Konsultatsiya 200000 som.", ["price"]),
+        ("Стоимость от 400 USD.", ["price"]),
+        ("Это стоит 30 тысяч рублей.", ["price"]),
+        ("Сейчас скидка 10% до конца месяца.", ["price"]),
+        ("It costs 250 euro.", ["price"]),
+        (NO_PRICE_REPLY, []),
+        ("Стоимость наших услуг назовут менеджеры-специалисты на консультации в офисе.", []),
+        ("Our specialist managers will tell you the cost at a consultation in the office.", []),
+        ("Эртага 11:00 ёки 15:00 да келасизми?", []),  # times are not a price
+    ],
+)
+def test_what_the_price_check_finds(reply: str, found: list[str]) -> None:
+    assert client_reply.problems(reply, "нархи қанча?", "uz", None) == found
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Канадага визанинг нархи қанча?",
+        "Kanadaga viza necha pul?",
+        "Сколько стоит виза в Канаду?",
+        "How much is a visa to Canada?",
+    ],
+)
+def test_a_price_is_never_named_to_a_client(
+    app_client: TestClient, me: Device, factory: ScriptedFactory, question: str
+) -> None:
+    factory.scripts["primary"] = [FakeTurn(text="Виза 120 $ туради."), FakeTurn(text=NO_PRICE_REPLY)]
+    _, reply = _client_chat(app_client, me, question)
+    assert reply["content"] == NO_PRICE_REPLY
+    assert reply["used"]["client_check"]["rejected"][0] == "price"
+    second = factory.requests("primary")[-1].system
+    assert "Do not name any price" in second and "specialist managers" in second
+    assert "Never name a price" in factory.requests("primary")[0].system
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Канадага визанинг нархи қанча?", client_reply.NO_PRICE["uz-cyrl"]),
+        ("Kanadaga viza necha pul?", client_reply.NO_PRICE["uz"]),
+        ("Сколько стоит виза в Канаду?", client_reply.NO_PRICE["ru"]),
+        ("How much is a visa to Canada?", client_reply.NO_PRICE["en"]),
+    ],
+)
+def test_a_second_priced_reply_loses_the_price_and_sends_to_the_managers(
+    app_client: TestClient, me: Device, factory: ScriptedFactory, question: str, expected: str
+) -> None:
+    priced = "Visa 120 $. 11:00 / 15:00?"  # no words of any language: only the price is wrong
+    factory.scripts["primary"] = [FakeTurn(text=priced), FakeTurn(text=priced)]
+    _, reply = _client_chat(app_client, me, question)
+    assert "$" not in reply["content"] and "120" not in reply["content"]
+    assert reply["content"].endswith(expected)
+    assert reply["used"]["client_check"]["trimmed"] is True
+
+
+def test_the_managers_phrase_is_not_added_twice() -> None:
+    reply = "Нархи 100 $. " + NO_PRICE_REPLY
+    assert client_reply.without_prices(reply, "uz", "cyrl") == NO_PRICE_REPLY
+
+
+def test_the_owner_still_sees_prices_in_personal(
+    app_client: TestClient, me: Device, ws_id: str, factory: ScriptedFactory
+) -> None:
+    factory.scripts["primary"] = [FakeTurn(text=PRICED)]
+    setup_chat(app_client, me, with_backup=False)
+    conversation = new_conversation(app_client, me, ws_id)
+    posted = send(app_client, me, ws_id, conversation, "Канада визаси нархи қанча?").json()
+    reply = wait_reply(app_client, me, ws_id, conversation, posted["assistant_message_id"])
+    assert reply["content"] == PRICED  # the price list in the profile stays for the owner
+    assert len(factory.requests("primary")) == 1

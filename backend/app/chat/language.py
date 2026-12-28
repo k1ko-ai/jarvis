@@ -26,7 +26,7 @@ _UZ_WORDS = frozenset(
     rahmat salom assalomu alaykum iltimos qachon qayerda qayer edi emas bormi mumkin kun
     bugun ertaga kecha hozir yaxshi katta kichik juda ham lekin chunki agar menga sizga
     qiling qilish qil ber bering ayting aytib yozing yozib qila oladi kerakmi necha qancha
-    vazifa vaqt soat haqida hisobot ishlar ish uchrashuv
+    vazifa vaqt soat haqida hisobot ishlar ish uchrashuv pul puli narx narxi turadi
     """.split()
 )
 # Frequent Uzbek words as people type them in Cyrillic, often without ў қ ғ ҳ («канча», «хужжат»).

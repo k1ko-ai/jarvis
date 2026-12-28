@@ -620,9 +620,10 @@ class ChatRunner:
         flags: dict[str, Any],
         previous: str | None = None,
     ) -> None:
-        """D-82, D-83: a reply to a client that brings up the embassy unasked, leaves the client's script,
-        or (a later reply) greets again or repeats the previous reply is written once more; what a second
-        such reply still has of the embassy, the greeting or the repeats is taken out."""
+        """D-82, D-83, D-84: a reply to a client that brings up the embassy unasked, names a price, leaves
+        the client's script, or (a later reply) greets again or repeats the previous reply is written once
+        more; what a second such reply still has of the embassy, the greeting, the repeats or the price is
+        taken out (instead of a price: the managers name the cost at the consultation)."""
         lang, script = self.spec.language, flags.get("script")
         found = client_reply.problems(text, client_text, lang, script, previous)
         if found and not self.truncated:
@@ -645,6 +646,9 @@ class ChatRunner:
                 self.client_check["trimmed"] = True
             if previous is not None and ("greeting" in still or "repeat" in still):
                 text = client_reply.without_repeats(text, previous)
+                self.client_check["trimmed"] = True
+            if "price" in client_reply.problems(text, client_text, lang, script, previous):
+                text = client_reply.without_prices(text, lang, script)
                 self.client_check["trimmed"] = True
         await self._show(text)
 

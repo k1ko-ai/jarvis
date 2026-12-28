@@ -5,9 +5,12 @@
 * The client's script: an Uzbek reply in the other script is rejected (more than 20 % of words).
 * A later reply in the conversation (the owner: «звучит как робот»): no greeting again, no sentence of
   the previous reply word for word, not the same consultation times again.
+* D-84: no price at all, whatever the client asks: no sum, currency or discount. The cost of the services
+  is named by the specialist managers at the consultation in the office.
 
 A rejected reply is written once more with a note; if the second one still brings up the embassy
-unasked, greets again or repeats, those parts are taken out (the rest of the reply stays).
+unasked, greets again, repeats or names a price, those parts are taken out (the rest of the reply stays);
+instead of a price the reply then says that the managers name the cost at the consultation.
 """
 
 from __future__ import annotations
@@ -36,6 +39,25 @@ _GREETING = re.compile(
     r"здравствуйте|добрый\s+(?:день|вечер)|hello|hi)\b[^.!?,]*[.!?,]?\s*",
     re.IGNORECASE,
 )
+# D-84: a currency, a sum in thousands or millions, or a discount with a number.
+_PRICE = re.compile(
+    rf"[$€₽]|\b(?:usd|eur|uzs|rub)\b|доллар|dollar|dollor|\bсум\b|\bсўм\b|so{_APOSTROPHE}m\b|\d\s*som\b|"
+    r"рубл|rubl|ruble|евро|\beuro\b|yevro|"
+    r"\d\s*(?:минг|ming|тыс|млн|mln|миллион|million|thousand)|"
+    r"(?:скидк|chegirma|чегирма|discount)[^.!?]*\d|\d[^.!?]*(?:скидк|chegirma|чегирма|discount)",
+    re.IGNORECASE,
+)
+_MANAGER = re.compile(r"менеджер|менежер|menejer|manager", re.IGNORECASE)
+# Said instead of a price (D-84), in the client's language and script.
+NO_PRICE = {
+    "uz-cyrl": "Хизматларимиз нархини офисдаги маслаҳатда мутахассис менежерларимиз айтиб беришади, "
+    "маслаҳатга келишингизни кутамиз.",
+    "uz": "Xizmatlarimiz narxini ofisdagi maslahatda mutaxassis menejerlarimiz aytib berishadi, "
+    "maslahatga kelishingizni kutamiz.",
+    "ru": "Стоимость наших услуг назовут менеджеры-специалисты на консультации в офисе, приглашаем вас.",
+    "en": "Our specialist managers will tell you the cost of our services at a consultation in the office; "
+    "you are welcome to come.",
+}
 _TIME = re.compile(r"\b\d{1,2}[:.]\d{2}\b")
 _NOT_WORD = re.compile(r"[^\w:]+")
 
@@ -44,6 +66,8 @@ NOTES = {
     "ask about them. Say what DREAMS does, ask about the purpose of the trip and offer two times.",
     "script": "Write the whole reply in the client's script, as the reply-language rule says.",
     "greeting": "Do not greet: this is not the first reply. Answer the client's last message straight away.",
+    "price": "Do not name any price, sum, currency, discount or payment terms. Say that our specialist "
+    "managers will name the cost of our services at a consultation in the office, and invite the client.",
     "repeat": "Do not repeat sentences or the same consultation times from your previous reply. At most one "
     "gentle question, in other words; an invitation in one short phrase.",
 }
@@ -75,11 +99,14 @@ def _repeated(sentence: str, previous: str) -> bool:
 def problems(
     reply: str, client_text: str, lang: str, script: str | None, previous: str | None = None
 ) -> list[str]:
-    """What is wrong with a reply to a client: ``embassy``, ``script``, ``greeting``, ``repeat``; empty
-    when it is fine. ``previous`` is the last reply in this conversation (None for the first reply)."""
+    """What is wrong with a reply to a client: ``embassy``, ``price``, ``script``, ``greeting``,
+    ``repeat``; empty when it is fine. ``previous`` is the last reply in this conversation
+    (None for the first reply)."""
     found = []
     if _UNASKED.search(reply) and not _ASKED.search(client_text):
         found.append("embassy")
+    if _PRICE.search(reply):
+        found.append("price")
     if lang == "uz" and script in ("latn", "cyrl"):
         if language.other_script_share(reply, script) > SCRIPT_LIMIT:
             found.append("script")
@@ -110,3 +137,12 @@ def without_repeats(reply: str, previous: str) -> str:
         return reply
     text = " ".join(kept)
     return text[:1].upper() + text[1:]
+
+
+def without_prices(reply: str, lang: str, script: str | None) -> str:
+    """D-84: the reply without its sentences with a price; if none of the rest sends the client to the
+    managers, the fixed phrase about the cost at the consultation is added."""
+    kept = [s for s in _sentences(reply) if not _PRICE.search(s)]
+    if not any(_MANAGER.search(s) for s in kept):
+        kept.append(NO_PRICE.get(language.reply_key(lang, script), NO_PRICE["ru"]))
+    return " ".join(kept)
