@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatMoney, formatPercent, inPriceCurrency, sumText, toBasisPoints, toMinor } from "./crm";
+import en from "../i18n/en";
+import ru from "../i18n/ru";
+import uz from "../i18n/uz";
+import { LEAD_GROUPS, formatDate, formatMoney, formatPercent, inPriceCurrency, needsContractStage, sumText, toBasisPoints, toMinor } from "./crm";
 
 describe("CRM amounts", () => {
   it("reads the owner's typed amount in minor units", () => {
@@ -51,5 +54,31 @@ describe("CRM-2 percents", () => {
     expect(formatMoney(150000, "EUR").replace(/\s/g, " ")).toBe("1 500 EUR");
     expect(toMinor("1 500", "CAD")).toBe(150000);
     expect(sumText({ USD: 100, EUR: 250 }).replace(/\s/g, " ")).toBe("1 USD + 2,5 EUR");
+  });
+});
+
+describe("the lead group «contract» (D-85)", () => {
+  it("is offered for a status, named in ru, en and uz", () => {
+    expect(LEAD_GROUPS).toContain("contract");
+    expect(ru.crm2.groups.contract).toBe("договор (успешная сделка)");
+    expect(en.crm2.groups.contract).toBe("contract (closed sale)");
+    expect(uz.crm2.groups.contract).toBe("shartnoma (muvaffaqiyatli bitim)");
+  });
+
+  it("asks to move the case to stage 4, in each language with the stage 4 name", () => {
+    expect(ru.crm2.contractStage).toContain(`«${ru.crm.stages["4"]}»`);
+    expect(en.crm2.contractStage).toContain(`«${en.crm.stages["4"]}»`);
+    expect(uz.crm2.contractStage).toContain(`«${uz.crm.stages["4"]}»`);
+    for (const lang of [ru, en, uz]) expect(lang.crm2.contractStage).toContain("{{stage}}");
+  });
+
+  it("shows the hint only for an open case before stage 4 with a «contract» status", () => {
+    const contract = { group: "contract" };
+    expect(needsContractStage({ stage: 1, closed: false }, contract)).toBe(true);
+    expect(needsContractStage({ stage: 3, closed: false }, contract)).toBe(true);
+    expect(needsContractStage({ stage: 4, closed: false }, contract)).toBe(false);
+    expect(needsContractStage({ stage: 2, closed: true }, contract)).toBe(false);
+    expect(needsContractStage({ stage: 1, closed: false }, { group: "hot" })).toBe(false);
+    expect(needsContractStage({ stage: 1, closed: false }, undefined)).toBe(false);
   });
 });

@@ -370,6 +370,50 @@ def test_a_lead_status_on_a_case_keeps_the_stage_and_is_in_the_history(
     assert closed.status_code == 409
 
 
+def test_a_contract_is_counted_once_as_a_closed_sale(app_client: TestClient, me: Device) -> None:
+    """D-85: the owner's «Shartnoma qildi» in the group «contract»; a case from stage 4 on is a contract
+    whatever its status; each case is in the report once, in one group."""
+    statuses = {
+        s["name"]: s for s in app_client.get(f"{API}/lead-statuses", headers=me.headers).json()["items"]
+    }
+    meta = app_client.get(f"{API}/meta", headers=me.headers).json()
+    assert "contract" in meta["lead_groups"]
+    added = app_client.post(
+        f"{API}/lead-statuses",
+        json={"name": "Shartnoma qildi", "hint": "подписал договор", "color": "green", "group": "contract"},
+        headers=me.headers,
+    )
+    assert added.status_code == 201 and added.json()["group"] == "contract"
+    signed, hot = added.json()["id"], statuses["1 hafta ichida olishi rejalashtirvoti"]["id"]
+    a, b, c, d = (_case(app_client, me, n) for n in (31, 32, 33, 34))
+
+    def lead(case: dict[str, Any], status: int) -> None:
+        url = f"{API}/cases/{case['id']}/lead-status"
+        assert app_client.post(url, json={"lead_status_id": status}, headers=me.headers).status_code == 200
+
+    def stage(case: dict[str, Any], to: int) -> None:
+        url = f"{API}/cases/{case['id']}/stage"
+        assert app_client.post(url, json={"stage": to}, headers=me.headers).status_code == 200
+
+    lead(a, signed)  # the status says contract, the stage is still 1
+    lead(b, hot)
+    stage(b, 4)  # «горячий» status, but the case is at «Договор и предоплата»
+    lead(c, signed)
+    stage(c, 5)  # both: still one case
+    stage(d, 6)
+    app_client.post(f"{API}/cases/{d['id']}/close", json={"reason": "embassy_refusal"}, headers=me.headers)
+    today = _today()
+    report = app_client.get(
+        f"{API}/reports/leads", params={"year": today.year, "month": today.month}, headers=me.headers
+    ).json()
+    assert report["total"] == 4
+    assert report["by_group"] == {"contract": 4}  # not «hot», and no case twice
+    assert sum(report["by_group"].values()) == report["total"] == sum(report["by_status"].values())
+    assert report["by_status"] == {str(signed): 2, str(hot): 1, "none": 1}  # the statuses stay as set
+    case_a = app_client.get(f"{API}/cases/{a['id']}", headers=me.headers).json()
+    assert case_a["stage"] == 1  # a status never moves the stage (decision 17)
+
+
 def test_where_we_lose_leads_counts_only(app_client: TestClient, me: Device) -> None:
     statuses = {
         s["name"]: s for s in app_client.get(f"{API}/lead-statuses", headers=me.headers).json()["items"]

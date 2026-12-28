@@ -286,7 +286,7 @@ Wake word (`/voice/wakeword/start` · `/stop`) — позже, после Phase 
 | POST | `/crm/cases/{id}/docs` `{title, required?, has_expiry?}` | свой пункт дела |
 | PATCH | `/crm/case-docs/{id}` `{status: missing\|present\|not_needed, valid_until?, note?}` | отметка; `state` в ответе: `expired` / `expiring` (за 30 дней, `days_left`); заметка шифруется |
 | GET | `/crm/lead-statuses` | список владельца (10 начальных, цвета его Google-таблицы) |
-| POST / PATCH | `/crm/lead-statuses`, `/crm/lead-statuses/{id}` `{name, hint, color, group, position?, archived?}` | удаления нет, только архив; группы `no_answer\|thinking\|hot\|info_given\|lost\|other_region` |
+| POST / PATCH | `/crm/lead-statuses`, `/crm/lead-statuses/{id}` `{name, hint, color, group, position?, archived?}` | удаления нет, только архив; группы `no_answer\|thinking\|hot\|info_given\|lost\|other_region\|contract` (D-85: в отчёте `by_group` дело с этапа 4 и дальше — всегда `contract`) |
 | POST | `/crm/cases/{id}/lead-status` `{lead_status_id, call_date?}` | статус лида и «Gaplashilgan sana» (по умолчанию сегодня, будущая — `422`); этап не меняется; закрытое дело — `409 crm_case_closed`; история `lead_status {from, to, call_date}` |
 | GET | `/crm/reports/leads?year=&month=` | «Где теряем лиды»: `total`, `by_status`, `by_group`, `by_brand`, `by_source`, `by_manager`, `closed_by_reason`, `closed_by_stage` — только количества. Лид считается в месяце последнего звонка, без звонка — в месяце создания дела |
 | GET / POST / PATCH | `/crm/universities` `{name, country, kind: percent\|fixed, percent \| fixed_minor + currency, note, archived?}` | **Personal.** Справочник вузов, условия по умолчанию |

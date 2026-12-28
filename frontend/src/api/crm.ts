@@ -22,7 +22,14 @@ export const CURRENCIES: Currency[] = ["USD", "UZS"];
 export const EXPONENT: Record<string, number> = { USD: 2, UZS: 0, EUR: 2, CAD: 2, GBP: 2 };
 export type CommissionCurrency = "USD" | "UZS" | "EUR" | "CAD" | "GBP";
 export const COMMISSION_CURRENCIES: CommissionCurrency[] = ["USD", "UZS", "EUR", "CAD", "GBP"];
-export const LEAD_GROUPS = ["no_answer", "thinking", "hot", "info_given", "lost", "other_region"] as const;
+export const LEAD_GROUPS = ["no_answer", "thinking", "hot", "info_given", "lost", "other_region", "contract"] as const;
+/** D-85: from this stage on («Договор и предоплата») a case counts as a contract in the report. */
+export const CONTRACT_STAGE = 4;
+
+/** D-85: a «contract» status on an open case that has not reached stage 4: the case page asks to move it. */
+export function needsContractStage(item: Pick<Case, "stage" | "closed">, status: Pick<LeadStatus, "group"> | undefined): boolean {
+  return !item.closed && status?.group === "contract" && item.stage < CONTRACT_STAGE;
+}
 export const LEAD_COLORS = [
   "light_blue", "yellow", "red", "brown", "light_red", "black", "dark_blue", "purple", "dark_teal", "light_gray", "green", "orange", "gray",
 ] as const;
