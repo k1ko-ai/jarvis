@@ -26,7 +26,11 @@ EXPIRY_WARN_DAYS = 30  # decision 4: «истекает через N дн.» 30 
 SHARE_KINDS = ("percent", "fixed")
 TITLE_LIMIT = 120
 # Lead statuses (owner 2026-12-24): groups for «Где теряем лиды»; colours of the owner's Google sheet.
-LEAD_GROUPS = ("no_answer", "thinking", "hot", "info_given", "lost", "other_region")
+# D-85: «contract» — a closed sale (the owner's «Shartnoma qildi»).
+LEAD_GROUPS = ("no_answer", "thinking", "hot", "info_given", "lost", "other_region", "contract")
+# D-85: a case at this stage or later («Договор и предоплата») counts as a contract in the report,
+# whatever its lead status: the stage is the main record of a sale.
+CONTRACT_STAGE = 4
 # colour code → (fill, text): the same in the CRM and in the Excel file
 LEAD_COLORS: dict[str, tuple[str, str]] = {
     "light_blue": ("9FC5E8", "000000"),

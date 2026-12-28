@@ -5,7 +5,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  BRANDS, CLOSE_REASONS, LEAD_COLORS, LEAD_GROUPS, SOURCES, crmApi, formatDate, useCrmMeta, useCrmMutation, useLeadReport,
+  BRANDS, CLOSE_REASONS, LEAD_COLORS, LEAD_GROUPS, SOURCES, crmApi, formatDate, needsContractStage, useCrmMeta, useCrmMutation, useLeadReport,
   type Case, type LeadStatus,
 } from "../../api/crm";
 import { Modal } from "../../components/Modal";
@@ -38,6 +38,9 @@ export function LeadStatusBlock({ item }: { item: Case }) {
     <section className="panel stack" data-testid="crm-lead-block">
       <h2>{t("crm2.leadStatus")}: <LeadChip status={current} />{item.call_date && <span className="small muted"> · {t("crm2.calledOn", { date: formatDate(item.call_date) })}</span>}</h2>
       <p className="small muted">{t("crm2.leadHint")}</p>
+      {needsContractStage(item, current) && (
+        <p className="banner banner--warn" role="status" data-testid="crm-contract-stage">{t("crm2.contractStage", { stage: item.stage })}</p>
+      )}
       {!item.closed && (
         <form
           className="row"

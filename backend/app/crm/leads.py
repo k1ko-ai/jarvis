@@ -6,6 +6,10 @@ deleted, and is kept by its number, so renaming changes neither the history nor 
 belongs to the month of its last «Gaplashilgan sana»; a lead without a call, to the month its case was
 created (decision 18) — the same rule as the Excel sheets, so the numbers agree. The report has
 counts only: no names, no phones.
+
+D-85: a lead is in the group «contract» (a closed sale) when its case reached stage 4 «Договор и
+предоплата» or later, or its status is in that group; each case is still counted once, in one group.
+
 """
 
 from __future__ import annotations
@@ -138,6 +142,14 @@ def period(year: object, month: object) -> tuple[int, int | None]:
     return year, month
 
 
+def lead_group(case: CrmCase, groups: dict[int, str]) -> str | None:
+    """The report group of a lead (D-85): «contract» from stage 4 on (for a closed case, the stage it was
+    closed at), else the group of its status; None without a status."""
+    if max(case.stage, case.closed_stage or 0) >= cf.CONTRACT_STAGE:
+        return "contract"
+    return groups.get(case.lead_status_id) if case.lead_status_id else None
+
+
 def _count(bucket: dict[str, int], key: str | None) -> None:
     name = key or "none"
     bucket[name] = bucket.get(name, 0) + 1
@@ -161,7 +173,7 @@ async def report(db: AsyncSession, year: int, month: int | None) -> dict[str, An
             continue
         total += 1
         _count(by_status, str(case.lead_status_id) if case.lead_status_id else None)
-        _count(by_group, groups.get(case.lead_status_id) if case.lead_status_id else None)
+        _count(by_group, lead_group(case, groups))
         _count(by_brand, case.brand)
         _count(by_source, sources.get(case.client_id))
         _count(by_manager, case.manager_id)
